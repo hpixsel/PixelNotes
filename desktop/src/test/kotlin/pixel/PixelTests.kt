@@ -8,6 +8,16 @@ import java.util.concurrent.TimeUnit
 import kotlin.test.*
 
 class PixelTests {
+    @Test fun densePagesWithImagesUseScrollPreview() {
+        val strokes=List(100) { Item(Tool.Pen,listOf(Pt(1f,1f),Pt(4f,5f))) }
+        val image=imageItem(byteArrayOf(1),2f)
+        val page=Page(listOf(image)+strokes+image.copy(key=id()))
+        assertTrue(page.canPreviewInk())
+        assertTrue(page.copy(items=page.items+image.copy(tool=Tool.Table)).canPreviewInk())
+        assertFalse(page.copy(pdf="a".repeat(64)).canPreviewInk())
+        for(tool in listOf(Tool.Text,Tool.Axes))
+            assertFalse(page.copy(items=strokes+image.copy(tool=tool)).canPreviewInk())
+    }
     @Test fun sampleRoundTrip() {
         assertEquals(samples(),decode(samples().bytes()))
         assertEquals(3,merge(samples(),samples()).books.size)

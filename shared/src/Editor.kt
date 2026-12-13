@@ -131,9 +131,11 @@ class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage
     val canUndo get()=undo.isNotEmpty()
     val canRedo get()=redo.isNotEmpty()
     val selection get()=page.items.filter { it.key in selected }
-    private val images=object:LinkedHashMap<String,ImageBitmap>(5,.75f,true) {
+    // Both the preview worker and the live canvas read this access-ordered map.
+    // Synchronize individual accesses so decoding never holds the UI lock.
+    private val images=java.util.Collections.synchronizedMap(object:LinkedHashMap<String,ImageBitmap>(5,.75f,true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ImageBitmap>?)=size>3
-    }
+    })
     fun image(s:String)=runCatching { images.getOrPut(s) { platform.bitmap(Base64.getDecoder().decode(s)) } }.getOrNull()
     fun update(next:Book) { book=next.change(); saveBook(book) }
     fun change(p:Page) {

@@ -10,6 +10,11 @@ import kotlin.math.*
 val PaperColor=Color(0xff171c24)
 val Accent=Color(MINT)
 fun Pt.offset()=Offset(x,y)
+// Text and axes use the UI's text measurer. Other objects, including embedded
+// images, can be painted in document order on the preview worker.
+internal fun Page.canPreviewInk() = pdf==null && items.size>=100 &&
+    items.none { it.tool==Tool.Text || it.tool==Tool.Axes }
+
 fun DrawScope.paper(p:Paper) {
     drawRect(PaperColor, size=Size(WIDTH,HEIGHT))
     val ink=Color(0xff343b48)

@@ -47,8 +47,7 @@ private val tools=mapOf(
         val own=inSection
         (visible + listOfNotNull(own.getOrNull(own.indexOf(visible.last())+1),
             own.getOrNull(own.indexOf(visible.first())-1))).map { book.pages[it] }
-            .filter { p -> p.pdf==null && p.items.size>=100 &&
-                p.items.all { it.tool==Tool.Pen || it.tool==Tool.Line || it.tool==Tool.Marker } }
+            .filter { it.canPreviewInk() }
     }
     val previewWidth=(WIDTH*scale).toInt().coerceIn(800,1600)
     LaunchedEffect(nearby,previewWidth) {
@@ -62,7 +61,7 @@ private val tools=mapOf(
                 CanvasDrawScope().draw(density,LayoutDirection.Ltr,Canvas(result),Size(previewWidth.toFloat(),h.toFloat())) {
                     scale(previewWidth/WIDTH,h/HEIGHT,pivot=Offset.Zero) {
                         paper(pg.paper)
-                        pg.items.forEach { paint(it,measurer) { null } }
+                        pg.items.forEach { paint(it,measurer,::image) }
                     }
                 }
                 result.prepareToDraw()
