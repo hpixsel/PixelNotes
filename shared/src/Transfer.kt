@@ -62,7 +62,7 @@ fun newer(latest:String,now:String):Boolean {
     return false
 }
 fun updateUrl(version:String,ext:String):String? {
-    val connection=URL("https://api.github.com/repos/hpixsel/PixelNotes/releases/latest").openConnection() as HttpURLConnection
+    val connection=URI.create("https://api.github.com/repos/hpixsel/PixelNotes/releases/latest").toURL().openConnection() as HttpURLConnection
     connection.connectTimeout=8000; connection.readTimeout=12000
     connection.setRequestProperty("User-Agent","PixelNotes/"+version)
     try {

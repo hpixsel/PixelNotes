@@ -59,17 +59,19 @@ val palette=listOf(WHITE,MINT,VIOLET,GOLD,BLUE,CORAL)
         var save by remember { mutableStateOf("Lokalnie") }
         val queue=remember { kotlinx.coroutines.channels.Channel<Library>(kotlinx.coroutines.channels.Channel.CONFLATED) }
         DisposableEffect(store) {
-            val writer=CoroutineScope(Dispatchers.IO)
-            writer.launch {
+            val writer=CoroutineScope(Dispatchers.IO).launch {
                 for(next in queue) {
                     val error=runCatching { store.write(next) }.exceptionOrNull()
-                    withContext(Dispatchers.Main) {
+                    scope.launch {
                         if(next===db) save=if(error==null)"Zapisano" else "Błąd zapisu"
                         if(error!=null) result="Nie zapisano zmian. "+error.message
                     }
                 }
             }
-            onDispose { queue.close() }
+            onDispose {
+                queue.close()
+                runBlocking { writer.join() }
+            }
         }
         fun persist(next:Library) { db=next; save="Zapisywanie…"; queue.trySend(next) }
         fun put(b:Book)=persist(db.copy(books=db.books.filterNot { it.key==b.key }+b))
@@ -138,10 +140,27 @@ val palette=listOf(WHITE,MINT,VIOLET,GOLD,BLUE,CORAL)
                         close()
                         platform.pick("pixelnotes") { _,data -> job {
                             val local=db
-                            persist(withContext(Dispatchers.IO) { merge(local,decode(data)) })
+                            persist(withContext(Dispatchers.IO) {
+                                merge(local,decode(data)).also { require(it.bytes().size<=LIMIT) { "Za duża biblioteka" } }
+                            })
                             result="Zaimportowano bibliotekę"
                         } }
                     }) { Text("Scal z plikiem .pixelnotes") }
+                    TextButton(onClick={
+                        close()
+                        platform.pick("pixelnotes") { _,data -> job {
+                            val before=db
+                            val restored=withContext(Dispatchers.IO) {
+                                decode(data).books.filterNot { it.deleted }.map {
+                                    it.copy(key=id(),revision=id(),history=emptyList(),title=it.title+" · odzyskano")
+                                }
+                            }
+                            val after=Library(before.books+restored)
+                            require(withContext(Dispatchers.IO) { after.bytes().size<=LIMIT }) { "Za duża biblioteka" }
+                            persist(after)
+                            result="Przywrócono kopie zeszytów: "+restored.size
+                        } }
+                    }) { Text("Odzyskaj osobne kopie z pliku") }
                     TextButton(onClick={
                         close()
                         job {

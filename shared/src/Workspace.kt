@@ -86,6 +86,8 @@ private val tools=mapOf(
                                     val pdf=name.endsWith(".pdf",true) || data.take(4).toByteArray().decodeToString()=="%PDF"
                                     val items=withContext(Dispatchers.IO) { platform.pages(data,pdf) }
                                     require(items.isNotEmpty())
+                                    val extra=items.sumOf { it.text.length.toLong() }
+                                    require(extra<=40*1024*1024 && book.pages.sumOf { p -> p.items.sumOf { it.text.length.toLong() } }+extra<=48*1024*1024) { "Za duży zeszyt" }
                                     insert(items.map { Page(listOf(it),Paper.Blank) })
                                 } catch(ex:Exception) { message("Błąd importu: "+ex.message) }
                                 finally { waiting=false }
@@ -202,7 +204,7 @@ private val tools=mapOf(
             Text("Wielokąt tworzysz kolejnymi dotknięciami. Zamknij go przyciskiem ✓. Zaznaczenie działa przez kliknięcie lub obrys prostokątny. Przeciągnij zaznaczone obiekty, aby je przesunąć.")
         }
         "ai" -> modal("Powtórka z agentem",close) {
-            Text(if(selected.isEmpty()) "Eksport obejmie całą stronę." else "Eksport obejmie zaznaczone obiekty w całości, również części poza kartką.")
+            Text(if(selected.isEmpty()) "Eksport obejmie całą stronę i wszystkie jej obiekty, również poza widocznym obszarem." else "Eksport obejmie zaznaczone obiekty w całości, również części poza kartką.")
             Text("Rozpakuj ZIP na komputerze i poproś Claude Code lub Codex o wykonanie instrukcji z README.txt. Agent może przesłać dane do chmury.",color=Faint)
             Button({ close(); export(true) }) { Text("Eksportuj dla AI") }
             TextButton({ close(); platform.pick("md") { _,data ->
@@ -240,4 +242,3 @@ private val tools=mapOf(
         }
     }
 }
-
