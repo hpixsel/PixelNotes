@@ -222,6 +222,11 @@ class MainActivity:ComponentActivity(),Platform {
             else -> false
         }
         fun point(i:Int) = Offset(event.getX(i),event.getY(i))
+        if(action==MotionEvent.ACTION_HOVER_ENTER || action==MotionEvent.ACTION_HOVER_MOVE) {
+            editor.hover(point(0),event.getToolType(0)==MotionEvent.TOOL_TYPE_ERASER || event.isButtonPressed(MotionEvent.BUTTON_STYLUS_PRIMARY))
+            return@pointerInteropFilter true
+        }
+        if(action==MotionEvent.ACTION_HOVER_EXIT) { editor.hover(null); return@pointerInteropFilter true }
         if(action==MotionEvent.ACTION_DOWN) { fling?.cancel(); velocity.clear(); pinched=false }
         if(event.pointerCount>1) pinched=true
         // A second finger changes a selection gesture into a canvas pinch.

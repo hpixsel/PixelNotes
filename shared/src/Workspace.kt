@@ -237,6 +237,11 @@ private val tools=mapOf(
                     translate(startX,shift.y) { scale(scale*zoom,pivot=Offset.Zero) {
                         translate(0f,top(index)) { clipRect(0f,0f,WIDTH,HEIGHT) {
                             pieces.values.forEach { it.forEach { i -> paint(i,measurer,::image) } }
+                            eraserAt?.let { c ->
+                                val r=eraserRadius/zoom
+                                drawCircle(Color(0x33FFFFFF),r,Offset(c.x,c.y))
+                                drawCircle(Color(MINT),r,Offset(c.x,c.y),style=Stroke(1.5f/(scale*zoom)))
+                            }
                             draft?.let { paint(it,measurer,::image) }
                             if(selected.isNotEmpty()) {
                                 val transform=preview

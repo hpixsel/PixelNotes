@@ -47,6 +47,11 @@ class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage
     /** Area eraser: what is left of each cut stroke, keyed by the original stroke. */
     var pieces by mutableStateOf(emptyMap<String,List<Item>>())
     private var lastErase:Pt?=null
+    /** Where the eraser reaches: shown while erasing and while the pen hovers. */
+    var eraserAt by mutableStateOf<Pt?>(null)
+    fun hover(o:Offset?,button:Boolean=false) {
+        eraserAt=o?.takeIf { draft==null && gesture==null && (tool==Tool.Erase || button) }?.let { position(it) }
+    }
     var polygon by mutableStateOf(PolygonKind.Free)
     var equalSides by mutableStateOf(false)
     var rectCorners by mutableIntStateOf(0)
@@ -309,6 +314,7 @@ class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage
         }
     }
     private fun erase(p:Pt) {
+        eraserAt=p
         if(eraseArea) return cutArea(p)
         val it=page.items.lastOrNull { eraseFilter.accepts(it.tool) && it.key !in removed && it.hit(p,eraserRadius/zoom+it.width/2) }
         if(it!=null) removed=removed+it.key
@@ -390,5 +396,5 @@ class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage
         draft?.takeIf { it.tool==Tool.Polygon && it.pts.size>=3 }?.let { change(page.copy(items=page.items+it)) }
         cancel()
     }
-    fun cancel() { draft=null; gesture=null; preview=null; lastPan=Offset.Zero; removed=emptySet(); pieces=emptyMap(); lastErase=null }
+    fun cancel() { draft=null; gesture=null; preview=null; lastPan=Offset.Zero; removed=emptySet(); pieces=emptyMap(); lastErase=null; eraserAt=null }
 }

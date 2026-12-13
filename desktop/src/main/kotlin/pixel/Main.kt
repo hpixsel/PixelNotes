@@ -99,7 +99,8 @@ class Computer:Platform {
                 val p=event.changes.first()
                 when(event.type) {
                     PointerEventType.Press -> { down=true; editor.down(p.position,erase=event.buttons.isSecondaryPressed) }
-                    PointerEventType.Move -> if(down) editor.move(p.position)
+                    PointerEventType.Move -> if(down) editor.move(p.position) else editor.hover(p.position)
+                    PointerEventType.Exit -> editor.hover(null)
                     PointerEventType.Release -> { if(down) editor.up(); down=false }
                     PointerEventType.Scroll -> editor.transform(p.position,androidx.compose.ui.geometry.Offset.Zero,if(p.scrollDelta.y<0) 1.12f else .89f)
                 }
