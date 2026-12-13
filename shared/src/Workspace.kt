@@ -39,7 +39,38 @@ private val tools=mapOf(
     val pdfs=remember { mutableStateMapOf<String,ImageBitmap>() }
     val failed=remember { mutableStateListOf<String>() }
     fun Page.pdfId()=pdf?.let { "$it:$pdfIndex" }
-    val visible=shown()
+    val visible by remember(e) { derivedStateOf { shown() } }
+    val inkPages=remember(e) { mutableStateMapOf<String,Pair<Page,ImageBitmap>>() }
+    // Keep only nearby dense ink pages. Build off the UI thread, never rasterize
+    // the document itself. Edited pages fall back to vectors immediately.
+    val nearby=remember(visible,book) {
+        val own=inSection
+        (visible + listOfNotNull(own.getOrNull(own.indexOf(visible.last())+1),
+            own.getOrNull(own.indexOf(visible.first())-1))).map { book.pages[it] }
+            .filter { p -> p.pdf==null && p.items.size>=100 &&
+                p.items.all { it.tool==Tool.Pen || it.tool==Tool.Line || it.tool==Tool.Marker } }
+    }
+    val previewWidth=(WIDTH*scale).toInt().coerceIn(800,1600)
+    LaunchedEffect(nearby,previewWidth) {
+        inkPages.keys.filter { key -> nearby.none { it.key==key } }.forEach { inkPages.remove(it) }
+        for(pg in nearby) {
+            val cached=inkPages[pg.key]
+            if(cached?.first===pg && cached.second.width==previewWidth) continue
+            val bitmap=withContext(Dispatchers.Default) {
+                val h=(previewWidth*HEIGHT/WIDTH).toInt()
+                val result=ImageBitmap(previewWidth,h)
+                CanvasDrawScope().draw(density,LayoutDirection.Ltr,Canvas(result),Size(previewWidth.toFloat(),h.toFloat())) {
+                    scale(previewWidth/WIDTH,h/HEIGHT,pivot=Offset.Zero) {
+                        paper(pg.paper)
+                        pg.items.forEach { paint(it,measurer) { null } }
+                    }
+                }
+                result.prepareToDraw()
+                result
+            }
+            inkPages[pg.key]=pg to bitmap
+        }
+    }
     val wanted=visible.mapNotNull { book.pages[it].pdfId() }
     LaunchedEffect(wanted) {
         pdfs.keys.filter { it !in wanted }.forEach { pdfs.remove(it) }
@@ -169,6 +200,12 @@ private val tools=mapOf(
                         for(n in visible) translate(0f,top(n)) { clipRect(0f,0f,WIDTH,HEIGHT) {
                             val pg=book.pages[n]
                             val live=n==index
+                            val cached=inkPages[pg.key]
+                            if(cached?.first===pg && zoom<=1.05f &&
+                                (!live || (removed.isEmpty() && selected.isEmpty()))) {
+                                drawImage(cached.second,dstSize=IntSize(WIDTH.toInt(),HEIGHT.toInt()))
+                                return@clipRect
+                            }
                             paper(pg.paper)
                             pdfLayer(pg)
                             pg.items.forEach { i ->
