@@ -2,6 +2,7 @@ package pixel
 
 import kotlinx.serialization.*
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.encodeToStream
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption.*
@@ -88,6 +89,21 @@ fun decode(bytes:ByteArray):Library {
     return db
 }
 fun Library.bytes()=Json.encodeToString(this).encodeToByteArray()
+
+// Keep space for handwriting after an import, including all notebooks and trash.
+@OptIn(ExperimentalSerializationApi::class)
+fun Library.checkImport(candidate:Book,limit:Int=LIMIT-8*1024*1024) {
+    val updated=copy(books=books.filterNot { it.key==candidate.key }+candidate)
+    Json.encodeToStream(updated,object:java.io.OutputStream() {
+        var count=0L
+        override fun write(b:Int) = add(1)
+        override fun write(b:ByteArray,off:Int,len:Int) = add(len)
+        fun add(n:Int) {
+            count+=n
+            require(count<=limit) { "Za mało miejsca w bibliotece. Zachowano 8 MiB na pisanie." }
+        }
+    })
+}
 
 // Keep both descendants when two devices edited the same notebook offline.
 fun merge(a:Library,b:Library):Library {

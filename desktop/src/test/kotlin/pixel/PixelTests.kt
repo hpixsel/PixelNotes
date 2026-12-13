@@ -33,6 +33,16 @@ class PixelTests {
             assertEquals(a,store.read())
         } finally { dir.deleteRecursively() }
     }
+    @Test fun importCountsOtherBooksAndTrash() {
+        val original=Book("A")
+        val edited=original.copy(review="ś".repeat(300)).change()
+        val trashed=Book("B",review="a".repeat(500),deleted=true)
+        val library=Library(listOf(original,trashed))
+        val limit=Library(listOf(edited,trashed)).bytes().size
+        library.checkImport(edited,limit)
+        assertFails { library.checkImport(edited,limit-1) }
+        Library(listOf(original)).checkImport(edited,limit-1)
+    }
     @Test fun revisionMerge() {
         val book=Book("A")
         fun one(b:Book)=Library(listOf(b))

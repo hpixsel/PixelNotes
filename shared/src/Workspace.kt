@@ -30,7 +30,7 @@ private val tools=mapOf(
     Tool.Line to Icons.Rounded.HorizontalRule,Tool.Arrow to Icons.Rounded.NorthEast,
     Tool.Rect to Icons.Rounded.CropSquare,Tool.Ellipse to Icons.Rounded.Circle,
     Tool.Polygon to Icons.Rounded.Polyline,Tool.Axes to Icons.Rounded.ShowChart,Tool.Table to Icons.Rounded.GridOn)
-@Composable fun Workspace(e:Editor,save:String,exit:()->Unit,message:(String)->Unit) = with(e) {
+@Composable fun Workspace(e:Editor,library:Library,save:String,exit:()->Unit,message:(String)->Unit) = with(e) {
     val measurer=rememberTextMeasurer(100)
     val density=androidx.compose.ui.platform.LocalDensity.current
     val scope=rememberCoroutineScope()
@@ -86,9 +86,10 @@ private val tools=mapOf(
                                     val pdf=name.endsWith(".pdf",true) || data.take(4).toByteArray().decodeToString()=="%PDF"
                                     val items=withContext(Dispatchers.IO) { platform.pages(data,pdf) }
                                     require(items.isNotEmpty())
-                                    val extra=items.sumOf { it.text.length.toLong() }
-                                    require(extra<=40*1024*1024 && book.pages.sumOf { p -> p.items.sumOf { it.text.length.toLong() } }+extra<=48*1024*1024) { "Za duży zeszyt" }
-                                    insert(items.map { Page(listOf(it),Paper.Blank) })
+                                    val pages=items.map { Page(listOf(it),Paper.Blank) }
+                                    val candidate=book.copy(pages=book.pages+pages).change()
+                                    withContext(Dispatchers.IO) { library.checkImport(candidate) }
+                                    insert(pages)
                                 } catch(ex:Exception) { message("Błąd importu: "+ex.message) }
                                 finally { waiting=false }
                             }

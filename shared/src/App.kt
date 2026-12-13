@@ -63,7 +63,7 @@ val palette=listOf(WHITE,MINT,VIOLET,GOLD,BLUE,CORAL)
                 for(next in queue) {
                     val error=runCatching { store.write(next) }.exceptionOrNull()
                     scope.launch {
-                        if(next===db) save=if(error==null)"Zapisano" else "Błąd zapisu"
+                        if(next==db) save=if(error==null)"Zapisano" else "Błąd zapisu"
                         if(error!=null) result="Nie zapisano zmian. "+error.message
                     }
                 }
@@ -92,7 +92,7 @@ val palette=listOf(WHITE,MINT,VIOLET,GOLD,BLUE,CORAL)
         SideEffect { registerBack(::back) }
         Surface(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing),color=Back) {
             val ed=editor
-            if(ed!=null) key(ed) { Workspace(ed,save,{ editor=null },{ result=it }) }
+            if(ed!=null) key(ed) { Workspace(ed,db,save,{ editor=null },{ result=it }) }
             else LibraryScreen(db,::open,{ dialog=it },::put)
         }
         val close={ dialog="" }

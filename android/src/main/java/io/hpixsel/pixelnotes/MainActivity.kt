@@ -112,35 +112,60 @@ class MainActivity:ComponentActivity(),Platform {
             }
         } finally { tmp.delete() }
     }
-    private var stylus=false
-    private var last=Offset.Zero
-    private var span=0f
+    private var penId = -1
+    private var last = Offset.Zero
+    private var span = 0f
+    private var resetTouch = false
+
     @OptIn(ExperimentalComposeUiApi::class)
     override fun pointer(editor:Editor)=Modifier.pointerInteropFilter { event ->
-        val action=event.actionMasked
-        val pen=event.getToolType(0)==MotionEvent.TOOL_TYPE_STYLUS || event.getToolType(0)==MotionEvent.TOOL_TYPE_ERASER
-        val pos=Offset(event.x,event.y)
-        if(action==MotionEvent.ACTION_CANCEL) { editor.cancel(); stylus=false }
-        else if(pen || event.getToolType(0)==MotionEvent.TOOL_TYPE_MOUSE) {
-            when(action) {
-                MotionEvent.ACTION_DOWN -> {
-                    stylus=true
-                    window.decorView.requestUnbufferedDispatch(event)
-                    editor.down(pos,event.pressure,event.getToolType(0)==MotionEvent.TOOL_TYPE_ERASER || event.isButtonPressed(MotionEvent.BUTTON_STYLUS_PRIMARY))
-                }
-                MotionEvent.ACTION_MOVE -> if(stylus) {
-                    for(i in 0 until event.historySize) editor.move(Offset(event.getHistoricalX(i),event.getHistoricalY(i)),event.getHistoricalPressure(i))
-                    editor.move(pos,event.pressure)
-                }
-                MotionEvent.ACTION_UP -> { if(stylus) editor.up(); stylus=false }
+        val action = event.actionMasked
+        val changed = event.actionIndex
+        val isPen = when (event.getToolType(changed)) {
+            MotionEvent.TOOL_TYPE_STYLUS, MotionEvent.TOOL_TYPE_ERASER, MotionEvent.TOOL_TYPE_MOUSE -> true
+            else -> false
+        }
+        fun point(i:Int) = Offset(event.getX(i),event.getY(i))
+        when {
+            action==MotionEvent.ACTION_CANCEL -> {
+                editor.cancel()
+                penId=-1
+                resetTouch=true
             }
-        } else if(!stylus) {
-            val second=if(event.pointerCount>=2) Offset(event.getX(1),event.getY(1)) else pos
-            val middle=(second+pos)/2f
-            val distance=(second-pos).getDistance()
-            if(action==MotionEvent.ACTION_MOVE) editor.transform(middle,middle-last,if(span>0 && distance>0) distance/span else 1f)
-            last=if(action==MotionEvent.ACTION_POINTER_UP) { if(event.actionIndex==0) second else pos } else middle
-            span=if(action==MotionEvent.ACTION_POINTER_UP) 0f else distance
+            isPen && (action==MotionEvent.ACTION_DOWN || action==MotionEvent.ACTION_POINTER_DOWN) -> {
+                penId=event.getPointerId(changed)
+                window.decorView.requestUnbufferedDispatch(event)
+                editor.down(point(changed),event.getPressure(changed),
+                    event.getToolType(changed)==MotionEvent.TOOL_TYPE_ERASER ||
+                        event.isButtonPressed(MotionEvent.BUTTON_STYLUS_PRIMARY))
+            }
+            penId != -1 -> {
+                val i=event.findPointerIndex(penId)
+                if(i<0) {
+                    editor.cancel()
+                    penId=-1
+                    resetTouch=true
+                } else if(action==MotionEvent.ACTION_MOVE) {
+                    for(h in 0 until event.historySize) editor.move(
+                        Offset(event.getHistoricalX(i,h),event.getHistoricalY(i,h)),event.getHistoricalPressure(i,h))
+                    editor.move(point(i),event.getPressure(i))
+                } else if(changed==i && (action==MotionEvent.ACTION_UP || action==MotionEvent.ACTION_POINTER_UP)) {
+                    editor.up()
+                    penId=-1
+                    resetTouch=true
+                }
+            }
+            else -> {
+                val pos=point(0)
+                val second=if(event.pointerCount>=2) point(1) else pos
+                val middle=(second+pos)/2f
+                val distance=(second-pos).getDistance()
+                if(action==MotionEvent.ACTION_MOVE && !resetTouch)
+                    editor.transform(middle,middle-last,if(span>0 && distance>0) distance/span else 1f)
+                resetTouch=action==MotionEvent.ACTION_POINTER_UP
+                last=middle
+                span=distance
+            }
         }
         true
     }

@@ -81,10 +81,22 @@ class Computer:Platform {
         }
     }
 }
-fun main()=application {
-    val store=remember { Store(File(System.getProperty("user.home"),".pixelnotes")) }
-    val platform=remember { Computer() }
-    Window(onCloseRequest={ exitApplication() },state=rememberWindowState(width=1180.dp,height=860.dp),title="PixelNotes") {
-        App(platform,store)
+fun main() {
+    val store=Store(File(System.getProperty("user.home"),".pixelnotes"))
+    store.dir.mkdirs()
+    RandomAccessFile(File(store.dir,"library.lock"),"rw").use { file ->
+        val lock=file.channel.tryLock()
+        if(lock==null) {
+            JOptionPane.showMessageDialog(null,"PixelNotes jest już uruchomiony.")
+            return
+        }
+        lock.use {
+            application(exitProcessOnExit=false) {
+                val platform=remember { Computer() }
+                Window(onCloseRequest={ exitApplication() },state=rememberWindowState(width=1180.dp,height=860.dp),title="PixelNotes") {
+                    App(platform,store)
+                }
+            }
+        }
     }
 }
