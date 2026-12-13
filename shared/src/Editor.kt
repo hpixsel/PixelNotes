@@ -30,12 +30,22 @@ fun imageItem(data:ByteArray,ratio:Float):Item {
     return Item(Tool.Image,listOf(Pt(0f,0f),Pt(width,width/ratio)),text=Base64.getEncoder().encodeToString(data))
 }
 const val GAP=24f
-class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage:(String)->Unit={}, val saveBook:(Book)->Unit) {
+class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage:(String)->Unit={},
+             val store:Store?=null, val saveBook:(Book)->Unit) {
     var book by mutableStateOf(initial)
     var index by mutableIntStateOf(initial.pages.indexOfFirst { it.key==start }.coerceAtLeast(0))
     val page get()=book.pages[index]
     var tool by mutableStateOf(Tool.Pen)
-    var ink by mutableLongStateOf(if(page.pdf==null) WHITE else 0xff202634L)
+    private var inkState by mutableLongStateOf(if(page.pdf==null) WHITE else 0xff202634L)
+    /** The current tool's color, remembered per tool on this device. */
+    var ink:Long
+        get()=inkState
+        set(v) { inkState=v; if(tool.colored) store?.setting("color."+tool.name,v.toString(16)) }
+    private fun loadInk() {
+        val saved=store?.setting("color."+tool.name)?.toLongOrNull(16)?.takeIf { tool.colored } ?: return
+        inkState=if(page.pdf!=null && saved==WHITE) 0xff202634L else saved
+    }
+    init { loadInk() }
     var weight by mutableFloatStateOf(4f)
     var markerWidth by mutableFloatStateOf(24f)
     var shapeWidth by mutableFloatStateOf(3f)
@@ -102,8 +112,8 @@ class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage
         cancel(); selected=emptySet()
         val wasPdf=page.pdf!=null
         index=i
-        if(wasPdf && page.pdf==null && ink==0xff202634L) ink=WHITE
-        if(page.pdf!=null && ink==WHITE) ink=0xff202634L
+        if(wasPdf && page.pdf==null && ink==0xff202634L) inkState=WHITE
+        if(page.pdf!=null && ink==WHITE) inkState=0xff202634L
         onPage(page.key)
     }
     fun resize(w:Float,h:Float) {
@@ -239,7 +249,7 @@ class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage
         update(book.copy(pages=book.pages.toMutableList().apply { addAll(index+1,pages.map { it.copy(section=page.section) }) }))
         go(index+1)
     }
-    fun choose(t:Tool) { cancel(); cropKey=null; selected=emptySet(); multiPick=false; tool=t }
+    fun choose(t:Tool) { cancel(); cropKey=null; selected=emptySet(); multiPick=false; tool=t; loadInk() }
     fun styleSelected(transform:(Item)->Item) {
         if(selected.isNotEmpty()) change(page.copy(items=page.items.map { if(it.key in selected) transform(it) else it }))
     }

@@ -189,11 +189,16 @@ class Store(val dir:File) {
     }
     // Last viewed page per notebook stays on this device and is not synced.
     private val places=File(dir,"places.properties")
-    private fun placesRead()=java.util.Properties().apply { runCatching { places.inputStream().use(::load) } }
-    @Synchronized fun place(book:String):String?=placesRead().getProperty(book)
-    @Synchronized fun remember(book:String,page:String) {
-        runCatching { dir.mkdirs(); val p=placesRead(); p.setProperty(book,page); places.outputStream().use { p.store(it,null) } }
+    // Tool colors and the library filter are device preferences too.
+    private val settings=File(dir,"settings.properties")
+    private fun read(f:File)=java.util.Properties().apply { runCatching { f.inputStream().use(::load) } }
+    private fun put(f:File,key:String,value:String) {
+        runCatching { dir.mkdirs(); val p=read(f); p.setProperty(key,value); f.outputStream().use { p.store(it,null) } }
     }
+    @Synchronized fun place(book:String):String?=read(places).getProperty(book)
+    @Synchronized fun remember(book:String,page:String)=put(places,book,page)
+    @Synchronized fun setting(name:String):String?=read(settings).getProperty(name)
+    @Synchronized fun setting(name:String,value:String)=put(settings,name,value)
     @Synchronized fun write(db:Library) {
         folder.mkdirs()
         for(b in db.books) if(written[b.key]!==b) {

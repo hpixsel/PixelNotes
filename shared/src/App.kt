@@ -75,7 +75,7 @@ val palette=listOf(WHITE,MINT,VIOLET,GOLD,BLUE,CORAL)
         }
         fun persist(next:Library) { db=next; save="Zapisywanie…"; queue.trySend(next) }
         fun put(b:Book)=persist(db.copy(books=db.books.filterNot { it.key==b.key }+b))
-        fun open(b:Book) { editor=Editor(platform,b,store.place(b.key),{ store.remember(b.key,it) },::put) }
+        fun open(b:Book) { editor=Editor(platform,b,store.place(b.key),{ store.remember(b.key,it) },store,::put) }
         fun job(task:suspend ()->Unit) {
             busy=true
             scope.launch {
@@ -93,7 +93,7 @@ val palette=listOf(WHITE,MINT,VIOLET,GOLD,BLUE,CORAL)
         Surface(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing),color=Back) {
             val ed=editor
             if(ed!=null) key(ed) { Workspace(ed,db,store,save,{ editor=null },{ result=it }) }
-            else LibraryScreen(db,::open,{ dialog=it },::put)
+            else LibraryScreen(db,store,::open,{ dialog=it },::put)
         }
         val close={ dialog="" }
         when(dialog) {
@@ -204,11 +204,16 @@ val palette=listOf(WHITE,MINT,VIOLET,GOLD,BLUE,CORAL)
     }
 }
 
-@Composable fun LibraryScreen(db:Library,open:(Book)->Unit,menu:(String)->Unit,put:(Book)->Unit) {
+@Composable fun LibraryScreen(db:Library,store:Store,open:(Book)->Unit,menu:(String)->Unit,put:(Book)->Unit) {
     var search by remember { mutableStateOf("") }
-    var subject by remember { mutableStateOf<String?>(null) }
+    var chosen by remember { mutableStateOf(store.setting("filter").orEmpty()) }
     var trash by remember { mutableStateOf(false) }
     val books=db.books.filter { it.deleted==trash }
+    // Newest semesters first; folders without a year follow alphabetically.
+    val subjects=books.map { it.subject }.filter { it.isNotBlank() }.distinct()
+        .sortedWith(compareBy<String> { !it.first().isDigit() }.thenByDescending { if(it.first().isDigit()) it else "" }.thenBy { it })
+    val subject=chosen.takeIf { it in subjects }
+    fun choose(s:String?) { chosen=s.orEmpty(); store.setting("filter",chosen) }
     val filtered=books.filter { (subject==null || it.subject==subject) && (it.title+" "+it.subject).contains(search,true) }.sortedByDescending { it.edited }
     Column(Modifier.fillMaxSize().padding(horizontal=24.dp)) {
         Row(Modifier.fillMaxWidth().height(80.dp),verticalAlignment=Alignment.CenterVertically) {
@@ -235,11 +240,11 @@ val palette=listOf(WHITE,MINT,VIOLET,GOLD,BLUE,CORAL)
                 decorationBox={ if(search.isEmpty()) Text("Szukaj po tytule lub przedmiocie",color=Faint); it() })
         }
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical=16.dp),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-            FilterChip(!trash && subject==null,{ subject=null; trash=false },{ Text("Wszystkie") })
-            books.map { it.subject }.filter { it.isNotBlank() }.distinct().sorted().forEach { s ->
-                FilterChip(subject==s,{ subject=if(subject==s)null else s },{ Text(s) })
+            FilterChip(!trash && subject==null,{ choose(null); trash=false },{ Text("Wszystkie") })
+            subjects.forEach { s ->
+                FilterChip(subject==s,{ choose(if(subject==s)null else s) },{ Text(s) })
             }
-            FilterChip(trash,{ trash=!trash; subject=null },{ Text("Kosz") })
+            FilterChip(trash,{ trash=!trash },{ Text("Kosz") })
         }
         if(filtered.isEmpty()) Text("Brak zeszytów w tym widoku",color=Faint)
         BoxWithConstraints(Modifier.fillMaxSize()) {

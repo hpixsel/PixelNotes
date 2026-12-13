@@ -15,6 +15,7 @@ val Item.boxTool get()=when(tool) {
     Tool.Image,Tool.Text,Tool.Rect,Tool.Ellipse,Tool.Axes,Tool.Table -> true
     else -> false
 }
+val Tool.colored get()=this !in listOf(Tool.Erase,Tool.Select,Tool.Pan,Tool.Image)
 val Item.oriented get()=boxTool && pts.size==4
 fun Item.corners()=if(oriented) pts else listOf(Pt(left,top),Pt(right,top),Pt(right,bottom),Pt(left,bottom))
 

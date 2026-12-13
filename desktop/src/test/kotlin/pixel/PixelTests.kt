@@ -8,6 +8,20 @@ import java.util.concurrent.TimeUnit
 import kotlin.test.*
 
 class PixelTests {
+    @Test fun colorsAreRememberedPerTool() {
+        val store=Store(Files.createTempDirectory("colors").toFile())
+        with(Editor(Computer(),Book("A"),store=store) {}) {
+            ink=0xffaabbccL
+            choose(Tool.Rect); ink=0xff112233L
+            choose(Tool.Erase); assertEquals(0xff112233L,ink)
+            choose(Tool.Pen); assertEquals(0xffaabbccL,ink)
+        }
+        with(Editor(Computer(),Book("B"),store=store) {}) {
+            assertEquals(0xffaabbccL,ink)
+            choose(Tool.Rect); assertEquals(0xff112233L,ink)
+            choose(Tool.Line); assertEquals(0xff112233L,ink)
+        }
+    }
     @Test fun areaEraserSplitsStrokes() {
         // A simplified import stroke: one long segment the eraser crosses in the middle.
         val line=Item(Tool.Pen,listOf(Pt(0f,100f),Pt(400f,100f)),width=2f)
