@@ -82,8 +82,9 @@ fun DrawScope.paint(item:Item,measurer:TextMeasurer, image:(String)->ImageBitmap
             }
         }
         Tool.Rect,Tool.Select -> {
-            if(item.fill) drawRect(c.copy(alpha=.10f),origin,box)
-            drawRect(c,origin,box,style=Stroke(w))
+            val corners=CornerRadius(item.cornerRadius)
+            if(item.fill) drawRoundRect(c.copy(alpha=.10f),origin,box,corners)
+            drawRoundRect(c,origin,box,corners,style=Stroke(w))
         }
         Tool.Ellipse -> {
             if(item.fill) drawOval(c.copy(alpha=.35f),origin,box)

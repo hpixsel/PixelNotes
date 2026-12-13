@@ -56,6 +56,12 @@ const val CORAL = 0xffff929dL
     fun contains(p:Pt, margin:Float=0f) = p.x in left-margin..right+margin && p.y in top-margin..bottom+margin
     fun hit(p: Pt, r:Float):Boolean {
         if (!contains(p,r)) return false
+        if(tool==Tool.Rect && cornerPercent>0) {
+            val radius=cornerRadius
+            val dx=max(0f,radius-min(p.x-left,right-p.x))
+            val dy=max(0f,radius-min(p.y-top,bottom-p.y))
+            return hypot(dx,dy)<=radius+r
+        }
         if (tool !in listOf(Tool.Pen,Tool.Marker,Tool.Arrow,Tool.Line)) return true
         if (pts.first().distance(p)<=r) return true
         for(i in 1..pts.lastIndex) {
@@ -66,6 +72,16 @@ const val CORAL = 0xffff929dL
         }
         return false
     }
+}
+// Older clients reject unknown JSON fields. Rectangles can use the existing
+// tool-specific payload and still display as plain rectangles on those clients.
+val Item.cornerPercent:Int get()=if(tool==Tool.Rect && text.startsWith("corners:"))
+    text.substringAfter(':').toIntOrNull()?.coerceIn(0,50) ?: 0 else 0
+val Item.cornerRadius:Float get()=min(right-left,bottom-top)*(cornerPercent/100f)
+fun Item.withCorners(percent:Int):Item {
+    if(tool!=Tool.Rect) return this
+    val value=percent.coerceIn(0,50)
+    return copy(text=if(value==0) "" else "corners:$value")
 }
 @Serializable enum class Paper(val label:String) { Dots("Kropki"), Grid("Kratka"), Lines("Linie"), Blank("Gładki") }
 @Serializable data class Page(val items:List<Item> = emptyList(), val paper:Paper=Paper.Dots, val key:String=id(),

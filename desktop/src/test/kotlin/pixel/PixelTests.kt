@@ -8,6 +8,33 @@ import java.util.concurrent.TimeUnit
 import kotlin.test.*
 
 class PixelTests {
+    @Test fun roundedRectangleCreationSelectionAndStorage() {
+        with(Editor(Computer(),Book("Corners")) {}) {
+            resize(WIDTH,HEIGHT)
+            choose(Tool.Rect)
+            rectCorners=50
+            fill=true
+            down(Offset(300f,200f)); move(Offset(100f,100f)); up()
+            val rect=page.items.single()
+            assertEquals(50f,rect.cornerRadius)
+            assertTrue(rect.fill)
+            assertFalse(rect.hit(Pt(100f,100f),1f))
+            assertTrue(rect.hit(Pt(151f,100f),1f))
+            assertEquals(50f,rect.moved(Pt(20f,50f)).cornerRadius)
+            val lib=Library(listOf(book))
+            assertEquals(lib,decode(lib.bytes()))
+            selected=setOf(rect.key)
+            styleSelected { it.withCorners(10) }
+            assertEquals(10f,page.items.single().cornerRadius)
+            history(true)
+            assertEquals(rect,page.items.single())
+            assertEquals("",rect.withCorners(0).text)
+            assertEquals(0,rect.withCorners(0).cornerPercent)
+            val text=Item(Tool.Text,listOf(Pt(0f,0f)),text="Example")
+            assertEquals(text,text.withCorners(25))
+        }
+    }
+
     @Test fun smoothingKeepsCornersTipsAndPressure() {
         val first=Pt(0f,0f)
         val mid=Pt(4f,1f,.4f)

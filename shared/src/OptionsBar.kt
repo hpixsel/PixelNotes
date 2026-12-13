@@ -153,8 +153,42 @@ private fun number(v:Float)=v.toString().removeSuffix(".0")
         }
     }
 }
+@Composable private fun CornerPicker(percent:Int,apply:(Int)->Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Chip(if(percent==0)"Rogi" else "Rogi $percent%",percent>0) { open=true }
+        DropdownMenu(open,{ open=false },Modifier.background(Panel)) {
+            var value by remember(percent) { mutableIntStateOf(percent) }
+            Column(Modifier.width(305.dp).padding(horizontal=16.dp,vertical=8.dp)) {
+                Text("Zaokrąglenie rogów",fontWeight=FontWeight.Bold)
+                Text("$value% krótszego boku",color=Faint,fontSize=13.sp)
+                Spacer(Modifier.height(10.dp))
+                Canvas(Modifier.fillMaxWidth().height(92.dp).clip(round).background(Back)) {
+                    val h=size.height*.68f
+                    val box=Size(h*2.35f,h)
+                    val origin=Offset((size.width-box.width)/2,(size.height-h)/2)
+                    val radius=CornerRadius(h*value/100f)
+                    drawRoundRect(Accent.copy(alpha=.12f),origin,box,radius)
+                    drawRoundRect(Accent,origin,box,radius,style=androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
+                }
+                Slider(value.toFloat(),{ value=it.roundToInt() },valueRange=0f..50f)
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+                    for(v in listOf(0,10,25,50)) Chip("$v%",value==v) { value=v }
+                }
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End) {
+                    TextButton({ open=false }) { Text("Anuluj") }
+                    TextButton({ apply(value); open=false }) { Text("Zastosuj") }
+                }
+            }
+        }
+    }
+}
+
 @Composable private fun SelectionOptions(e:Editor) = with(e) {
     val picked=selection
+    picked.firstOrNull { it.tool==Tool.Rect }?.let { rect ->
+        CornerPicker(rect.cornerPercent) { v -> styleSelected { it.withCorners(v) } }
+    }
     Btn(Icons.Rounded.FlipToFront,"Na wierzch") { reorder(true) }
     Btn(Icons.Rounded.FlipToBack,"Na spód") { reorder(false) }
     if(picked.any { it.tool!=Tool.Image && it.tool!=Tool.Text }) {
@@ -194,6 +228,7 @@ private fun number(v:Float)=v.toString().removeSuffix(".0")
             Chip("Zakreślenia") { selected=page.items.filter { it.tool==Tool.Marker }.map { it.key }.toSet() }
         }
         else -> {
+            if(tool==Tool.Rect) CornerPicker(rectCorners) { rectCorners=it }
             when(tool) {
                 Tool.Polygon -> {
                     Choices(polygon,PolygonKind.entries,{ it.title }) { if(it!=polygon) { cancel(); polygon=it } }

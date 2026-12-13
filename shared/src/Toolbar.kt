@@ -65,7 +65,7 @@ private fun Editor.useInk(v:Long) {
             }
         }
     }
-    val compact=e.selected.isNotEmpty() || e.tool in listOf(Tool.Table,Tool.Axes,Tool.Polygon)
+    val compact=e.selected.isNotEmpty() || e.tool in listOf(Tool.Table,Tool.Axes,Tool.Polygon,Tool.Rect)
     palette.take(if(compact)3 else 6).forEach { Swatch(e,it) {} }
     Box {
         if(e.ink in palette) Btn(Icons.Rounded.Palette,"Paleta") { show=true }

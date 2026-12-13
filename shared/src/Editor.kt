@@ -45,6 +45,7 @@ class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage
     var eraseFilter by mutableStateOf(EraseFilter.All)
     var polygon by mutableStateOf(PolygonKind.Free)
     var equalSides by mutableStateOf(false)
+    var rectCorners by mutableIntStateOf(0)
     var angleLock by mutableStateOf(false)
     var strokeAlpha by mutableFloatStateOf(1f)
     var markerAlpha by mutableFloatStateOf(1f)
@@ -270,6 +271,7 @@ class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage
                 when(actual) { Tool.Pen->penColor; Tool.Marker->markerColor; else->ink },
                 when(actual) { Tool.Pen->weight; Tool.Marker->markerWidth; else->shapeWidth },
                 config=if(actual==Tool.Table)table else axes,fill=fill,nib=if(actual==Tool.Pen)nib else Nib.Pressure)
+                .withCorners(rectCorners)
         }
     }
     private fun erase(p:Pt) {
