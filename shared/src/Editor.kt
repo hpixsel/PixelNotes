@@ -27,17 +27,45 @@ fun imageItem(data:ByteArray,ratio:Float):Item {
     val width=min(WIDTH,HEIGHT*ratio)
     return Item(Tool.Image,listOf(Pt(0f,0f),Pt(width,width/ratio)),text=Base64.getEncoder().encodeToString(data))
 }
-class Editor(val platform:Platform, initial:Book, val saveBook:(Book)->Unit) {
+const val GAP=24f
+class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage:(String)->Unit={}, val saveBook:(Book)->Unit) {
     var book by mutableStateOf(initial)
-    var index by mutableIntStateOf(0)
+    var index by mutableIntStateOf(initial.pages.indexOfFirst { it.key==start }.coerceAtLeast(0))
     val page get()=book.pages[index]
     var tool by mutableStateOf(Tool.Pen)
-    var ink by mutableLongStateOf(if(initial.pages.first().pdf==null) WHITE else 0xff202634L)
+    var ink by mutableLongStateOf(if(page.pdf==null) WHITE else 0xff202634L)
     var weight by mutableFloatStateOf(4f)
     var nib by mutableStateOf(Nib.Pressure)
     var pull by mutableFloatStateOf(0f)
     var addedPage by mutableStateOf<String?>(null)
-    val atBottom get()=shift.y+HEIGHT*scale*zoom<=viewport.y+1f
+    // Pages of the current tab are stacked vertically and scroll continuously.
+    fun top(i:Int)=inSection.indexOf(i).coerceAtLeast(0)*(HEIGHT+GAP)
+    val stack get()=inSection.size*(HEIGHT+GAP)-GAP
+    val atBottom get()=shift.y+stack*scale*zoom<=viewport.y+1f
+    fun shown():List<Int> {
+        val own=inSection
+        val slot=(HEIGHT+GAP)*scale*zoom
+        val first=floor(-shift.y/slot).toInt().coerceIn(0,own.lastIndex)
+        val last=floor((viewport.y-shift.y)/slot).toInt().coerceIn(first,own.lastIndex)
+        return own.subList(first,last+1)
+    }
+    private fun at(y:Float)=inSection.let { it[floor((y-shift.y)/(scale*zoom)/(HEIGHT+GAP)).toInt().coerceIn(0,it.lastIndex)] }
+    private fun clampY(y:Float)=y.coerceIn(min(0f,viewport.y-stack*scale*zoom-40),0f)
+    private fun select(i:Int) {
+        if(i==index) return
+        cancel(); selected=emptySet()
+        val wasPdf=page.pdf!=null
+        index=i
+        if(wasPdf && page.pdf==null && ink==0xff202634L) ink=WHITE
+        if(page.pdf!=null && ink==WHITE) ink=0xff202634L
+        onPage(page.key)
+    }
+    fun resize(w:Float,h:Float) {
+        val next=min(w/WIDTH,h/HEIGHT).coerceAtLeast(.01f)
+        val first=viewport==Offset.Zero
+        viewport=Offset(w,h)
+        if(first || next!=scale) { scale=next; shift=Offset(0f,clampY(-top(index)*scale*zoom)) }
+    }
     // Tabs are page labels: each tab pages and numbers only its own pages.
     val sections get()=book.pages.map { it.section }.distinct()
     val inSection get()=book.pages.indices.filter { book.pages[it].section==page.section }
@@ -62,9 +90,10 @@ class Editor(val platform:Platform, initial:Book, val saveBook:(Book)->Unit) {
         update(book.copy(pages=book.pages.map { if(it.section==old) it.copy(section=name) else it }))
     }
     fun finishPull() {
-        val add=pull>=1f && atBottom && index==inSection.last() && draft==null
+        val add=pull>=1f && atBottom && draft==null
         pull=0f
         if(add) {
+            select(inSection.last())
             insert(listOf(Page(paper=page.paper)))
             addedPage=page.key
         }
@@ -95,8 +124,10 @@ class Editor(val platform:Platform, initial:Book, val saveBook:(Book)->Unit) {
     private var moving=false
     private var anchor=Pt(0f,0f)
     private var actual=Tool.Pen
-    private val undo=mutableStateListOf<Page>()
-    private val redo=mutableStateListOf<Page>()
+    private val undos=HashMap<String,androidx.compose.runtime.snapshots.SnapshotStateList<Page>>()
+    private val redos=HashMap<String,androidx.compose.runtime.snapshots.SnapshotStateList<Page>>()
+    private val undo get()=undos.getOrPut(page.key) { mutableStateListOf() }
+    private val redo get()=redos.getOrPut(page.key) { mutableStateListOf() }
     val canUndo get()=undo.isNotEmpty()
     val canRedo get()=redo.isNotEmpty()
     val selection get()=page.items.filter { it.key in selected }
@@ -126,14 +157,10 @@ class Editor(val platform:Platform, initial:Book, val saveBook:(Book)->Unit) {
         addedPage=null
         pull=0f
         cancel(); selected=emptySet()
-        undo.clear(); redo.clear()
-        val wasPdf=page.pdf!=null
-        index=i.coerceIn(book.pages.indices)
-        if(wasPdf && page.pdf==null && ink==0xff202634L) ink=WHITE
-        if(page.pdf!=null && ink==WHITE) ink=0xff202634L
-        reset()
+        select(i.coerceIn(book.pages.indices))
+        shift=Offset(shift.x,clampY(-top(index)*scale*zoom))
     }
-    fun reset() { zoom=1f; shift=Offset.Zero }
+    fun reset() { zoom=1f; shift=Offset(0f,clampY(-top(index)*scale)) }
     fun insert(pages:List<Page>) {
         update(book.copy(pages=book.pages.toMutableList().apply { addAll(index+1,pages.map { it.copy(section=page.section) }) }))
         go(index+1)
@@ -154,11 +181,12 @@ class Editor(val platform:Platform, initial:Book, val saveBook:(Book)->Unit) {
         val d=center-Offset(viewport.x/2,0f)
         val next=shift+pan+(d-shift)*(1f-zoom/oldZoom)
         val maxX=max(0f,(WIDTH*scale*zoom-viewport.x)/2)
-        shift=Offset(next.x.coerceIn(-maxX,maxX),next.y.coerceIn(min(0f,viewport.y-HEIGHT*scale*zoom-40),0f))
+        shift=Offset(next.x.coerceIn(-maxX,maxX),clampY(next.y))
+        if(draft==null) select(at(viewport.y/2))
     }
     val startX get()=(viewport.x-WIDTH*scale*zoom)/2+shift.x
     fun position(o:Offset,pressure:Float=1f):Pt {
-        val p=Pt((o.x-startX)/(scale*zoom),(o.y-shift.y)/(scale*zoom),pressure.coerceIn(.05f,2f))
+        val p=Pt((o.x-startX)/(scale*zoom),(o.y-shift.y)/(scale*zoom)-top(index),pressure.coerceIn(.05f,2f))
         if(!snap || actual !in listOf(Tool.Line,Tool.Arrow,Tool.Rect,Tool.Ellipse,Tool.Polygon)) return p
         val axes=page.items.lastOrNull { it.tool==Tool.Axes && it.contains(p,8f) && it.right>it.left && it.bottom>it.top }
         fun grid(v:Float,base:Float,step:Float)=base+round((v-base)/step)*step
@@ -184,6 +212,7 @@ class Editor(val platform:Platform, initial:Book, val saveBook:(Book)->Unit) {
     }
 
     fun down(o:Offset,pressure:Float=1f,erase:Boolean=false) {
+        if(draft==null) select(at(o.y))
         addedPage=null
         pull=0f
         if(tool!=Tool.Select) selected=emptySet()

@@ -208,6 +208,9 @@ class MainActivity:ComponentActivity(),Platform {
     private var span = 0f
     private var resetTouch = false
     private var pullStart:Offset?=null
+    private val velocity=android.view.VelocityTracker.obtain()
+    private var fling:Job?=null
+    private var pinched=false
 
     @OptIn(ExperimentalComposeUiApi::class)
     override fun pointer(editor:Editor)=Modifier.pointerInteropFilter { event ->
@@ -218,6 +221,9 @@ class MainActivity:ComponentActivity(),Platform {
             else -> false
         }
         fun point(i:Int) = Offset(event.getX(i),event.getY(i))
+        if(action==MotionEvent.ACTION_DOWN) { fling?.cancel(); velocity.clear(); pinched=false }
+        if(event.pointerCount>1) pinched=true
+        if(!isPen) velocity.addMovement(event)
         if(event.pointerCount>1 || isPen || action==MotionEvent.ACTION_CANCEL) {
             pullStart=null
             editor.pull=0f
@@ -255,7 +261,7 @@ class MainActivity:ComponentActivity(),Platform {
                 val pos=point(0)
                 val density=resources.displayMetrics.density
                 if(action==MotionEvent.ACTION_DOWN) {
-                    pullStart=pos.takeIf { editor.atBottom && editor.index==editor.inSection.last() &&
+                    pullStart=pos.takeIf { editor.atBottom &&
                         editor.draft==null && (editor.zoom==1f || pos.y>editor.viewport.y*.58f) }
                 }
                 val from=pullStart
@@ -273,6 +279,22 @@ class MainActivity:ComponentActivity(),Platform {
                 if(action==MotionEvent.ACTION_UP && from!=null) {
                     editor.finishPull()
                     pullStart=null
+                }
+                if(action==MotionEvent.ACTION_UP && !pinched && editor.pull==0f) {
+                    velocity.computeCurrentVelocity(1000)
+                    var v=Offset(velocity.xVelocity,velocity.yVelocity)
+                    // Momentum scroll: decay the release velocity until it is too slow to see.
+                    if(v.getDistance()>300f) fling=lifecycleScope.launch {
+                        var time=System.nanoTime()
+                        while(v.getDistance()>40f) {
+                            delay(8)
+                            val now=System.nanoTime()
+                            val dt=(now-time)/1e9f
+                            time=now
+                            editor.transform(Offset.Zero,v*dt,1f)
+                            v*=exp(-3.2f*dt)
+                        }
+                    }
                 }
                 val second=if(event.pointerCount>=2) point(1) else pos
                 val middle=(second+pos)/2f

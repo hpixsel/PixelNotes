@@ -94,6 +94,21 @@ class PixelTests {
             go(0); deletePage(); assertEquals(1,index); assertEquals("W",page.section)
         }
     }
+    @Test fun continuousPages() {
+        val pages=List(3) { Page() }
+        val seen=mutableListOf<String>()
+        val editor=Editor(Computer(),Book("C",pages=pages),pages[2].key,{ seen+=it }) {}
+        with(editor) {
+            assertEquals(2,index)
+            resize(WIDTH,HEIGHT)
+            assertEquals(-2*(HEIGHT+GAP),shift.y)
+            transform(Offset(500f,500f),Offset(0f,HEIGHT+GAP),1f)
+            assertEquals(1,index); assertEquals(listOf(pages[1].key),seen)
+            down(Offset(10f,HEIGHT+GAP+20f)); move(Offset(30f,HEIGHT+GAP+40f)); up()
+            assertEquals(2,index); assertEquals(20f,book.pages[2].items.single().pts.first().y)
+            assertTrue(book.pages[1].items.isEmpty())
+        }
+    }
     @Test fun updates() {
         assertTrue(newer("v0.10.0","0.9.9"))
         assertFalse(newer("v0.1.0","0.1.0"))

@@ -75,7 +75,7 @@ val palette=listOf(WHITE,MINT,VIOLET,GOLD,BLUE,CORAL)
         }
         fun persist(next:Library) { db=next; save="Zapisywanie…"; queue.trySend(next) }
         fun put(b:Book)=persist(db.copy(books=db.books.filterNot { it.key==b.key }+b))
-        fun open(b:Book) { editor=Editor(platform,b,::put) }
+        fun open(b:Book) { editor=Editor(platform,b,store.place(b.key),{ store.remember(b.key,it) },::put) }
         fun job(task:suspend ()->Unit) {
             busy=true
             scope.launch {

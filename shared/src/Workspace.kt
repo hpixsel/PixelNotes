@@ -35,20 +35,25 @@ private val tools=mapOf(
     val density=androidx.compose.ui.platform.LocalDensity.current
     val scope=rememberCoroutineScope()
     val close={ dialog="" }
-    val source=page.pdf
-    val sourceIndex=page.pdfIndex
-    var background by remember(source,sourceIndex) { mutableStateOf<ImageBitmap?>(null) }
-    var loadError by remember(source,sourceIndex) { mutableStateOf(false) }
-    LaunchedEffect(source,sourceIndex) {
-        if(source!=null) {
+    // Rendered PDF pages for the pages on screen; others are dropped to bound memory.
+    val pdfs=remember { mutableStateMapOf<String,ImageBitmap>() }
+    val failed=remember { mutableStateListOf<String>() }
+    fun Page.pdfId()=pdf?.let { "$it:$pdfIndex" }
+    val visible=shown()
+    val wanted=visible.mapNotNull { book.pages[it].pdfId() }
+    LaunchedEffect(wanted) {
+        pdfs.keys.filter { it !in wanted }.forEach { pdfs.remove(it) }
+        for(id in wanted) if(id !in pdfs && id !in failed) {
             try {
-                background=withContext(Dispatchers.IO) { platform.pdfPage(store.pdf(source),sourceIndex) }
+                val (hash,i)=id.split(':')
+                pdfs[id]=withContext(Dispatchers.IO) { platform.pdfPage(store.pdf(hash),i.toInt()) }
             } catch(ex:CancellationException) { throw ex }
-            catch(_:Exception) { loadError=true }
+            catch(_:Exception) { failed+=id }
         }
     }
-    fun DrawScope.pdfLayer() {
-        background?.let { bitmap ->
+    val source=page.pdf
+    fun DrawScope.pdfLayer(p:Page) {
+        p.pdfId()?.let { pdfs[it] }?.let { bitmap ->
             val ratio=minOf(WIDTH/bitmap.width,HEIGHT/bitmap.height)
             drawImage(bitmap,dstSize=IntSize((bitmap.width*ratio).toInt().coerceAtLeast(1),(bitmap.height*ratio).toInt().coerceAtLeast(1)))
         }
@@ -57,13 +62,13 @@ private val tools=mapOf(
     var waiting by remember { mutableStateOf(false) }
     fun export(ai:Boolean) {
         try {
-            require(source==null || selected.isNotEmpty() || background!=null) { "Poczekaj na załadowanie PDF" }
+            require(source==null || selected.isNotEmpty() || page.pdfId() in pdfs) { "Poczekaj na załadowanie PDF" }
             val chosen=if(selected.isEmpty()) page.items else selection
             val bitmap=ImageBitmap(1500,2121)
             CanvasDrawScope().draw(density,LayoutDirection.Ltr,Canvas(bitmap),Size(1500f,2121f)) {
                 scale(1.5f,pivot=Offset.Zero) {
                     paper(page.paper)
-                    if(selected.isEmpty()) pdfLayer()
+                    if(selected.isEmpty()) pdfLayer(page)
                     chosen.forEach { paint(it,measurer,::image) }
                 }
             }
@@ -158,32 +163,32 @@ private val tools=mapOf(
             }
             // The pull toast sits outside the ink surface so its button gets taps.
             Box(Modifier.weight(1f).fillMaxHeight()) {
-            Box(Modifier.matchParentSize().clipToBounds().background(Back).onSizeChanged {
-                viewport=Offset(it.width.toFloat(),it.height.toFloat())
-                scale=kotlin.math.min(it.width/WIDTH,it.height/HEIGHT).coerceAtLeast(.01f)
-            }.then(platform.pointer(e))) {
+            Box(Modifier.matchParentSize().clipToBounds().background(Back).onSizeChanged { resize(it.width.toFloat(),it.height.toFloat()) }.then(platform.pointer(e))) {
                 Canvas(Modifier.matchParentSize().graphicsLayer()) {
                     translate(startX,shift.y) { scale(scale*zoom,pivot=Offset.Zero) {
-                        clipRect(0f,0f,WIDTH,HEIGHT) {
-                            paper(page.paper)
-                            pdfLayer()
-                            page.items.forEach { i ->
-                                if(i.key !in removed) {
+                        for(n in visible) translate(0f,top(n)) { clipRect(0f,0f,WIDTH,HEIGHT) {
+                            val pg=book.pages[n]
+                            val live=n==index
+                            paper(pg.paper)
+                            pdfLayer(pg)
+                            pg.items.forEach { i ->
+                                if(!live) paint(i,measurer,::image)
+                                else if(i.key !in removed) {
                                     val obj=if(i.key in selected)i.moved(delta) else i
                                     paint(obj,measurer,::image)
                                     if(i.key in selected) drawRect(Accent,Offset(obj.left-5,obj.top-5),Size(obj.right-obj.left+10,obj.bottom-obj.top+10),style=Stroke(2f,pathEffect=PathEffect.dashPathEffect(floatArrayOf(8f,6f))))
                                 }
                             }
-                        }
+                        } }
                     } }
                 }
                 Canvas(Modifier.matchParentSize()) {
                     translate(startX,shift.y) { scale(scale*zoom,pivot=Offset.Zero) {
-                        clipRect(0f,0f,WIDTH,HEIGHT) { draft?.let { paint(it,measurer,::image) } }
+                        translate(0f,top(index)) { clipRect(0f,0f,WIDTH,HEIGHT) { draft?.let { paint(it,measurer,::image) } } }
                     } }
                 }
-                if(source!=null && background==null) {
-                    if(loadError) Text("Nie można odczytać PDF",Modifier.align(Alignment.TopCenter).background(Panel).padding(10.dp),color=Color(CORAL))
+                if(wanted.any { it !in pdfs }) {
+                    if(wanted.any { it in failed }) Text("Nie można odczytać PDF",Modifier.align(Alignment.TopCenter).background(Panel).padding(10.dp),color=Color(CORAL))
                     else LinearProgressIndicator(Modifier.fillMaxWidth().align(Alignment.TopCenter))
                 }
             }
