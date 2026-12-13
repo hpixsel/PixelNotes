@@ -44,17 +44,17 @@ fun DrawScope.paint(item:Item,measurer:TextMeasurer, image:(String)->ImageBitmap
     }
     if(item.tool==Tool.Pen || item.tool==Tool.Marker) {
         val marker=item.tool==Tool.Marker
-        if(pts.size==1) drawCircle(if(marker)c.copy(alpha=.36f) else c,if(marker)w/2 else item.penWidth(pts.first().force)/2,start)
+        if(pts.size==1) drawCircle(if(marker)c.copy(alpha=.36f*c.alpha) else c,if(marker)w/2 else item.penWidth(pts.first().force)/2,start)
         else if(marker) {
             val path=Path().apply { moveTo(start.x,start.y); for(p in pts) lineTo(p.x,p.y) }
-            drawPath(path,c.copy(alpha=.36f),style=Stroke(w,cap=StrokeCap.Round,join=StrokeJoin.Round))
+            drawPath(path,c.copy(alpha=.36f*c.alpha),style=Stroke(w,cap=StrokeCap.Round,join=StrokeJoin.Round))
         } else for(i in 1..pts.lastIndex) {
             val a=pts[i-1].offset()
             val b=pts[i].offset()
             val thickness=item.penWidth(pts[i].force)
             if(item.nib!=Nib.Pencil) drawLine(c,a,b,thickness,StrokeCap.Round)
             else {
-                val strength=.15f+.55f*pts[i].force.coerceAtMost(1f)
+                val strength=c.alpha*(.15f+.55f*pts[i].force.coerceAtMost(1f))
                 drawLine(c.copy(alpha=strength*.42f),a,b,thickness,StrokeCap.Round)
                 // Seed by sample index so the graphite does not flicker on redraw or zoom.
                 var seed=i*1103515245

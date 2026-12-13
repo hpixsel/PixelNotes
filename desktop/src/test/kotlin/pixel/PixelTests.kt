@@ -8,6 +8,77 @@ import java.util.concurrent.TimeUnit
 import kotlin.test.*
 
 class PixelTests {
+    @Test fun smoothingKeepsCornersTipsAndPressure() {
+        val first=Pt(0f,0f)
+        val mid=Pt(4f,1f,.4f)
+        val last=Pt(8f,0f)
+        val points=listOf(first,mid)
+        assertEquals(points+last,Smoothing.Off.append(points,first,last))
+        val result=Smoothing.Gentle.append(points,first,last)
+        assertEquals(first,result.first())
+        assertEquals(last,result.last())
+        assertEquals(mid.force,result[1].force)
+        assertTrue(result[1].y<mid.y)
+        assertEquals(points+first,Smoothing.Strong.append(points,first,first))
+    }
+
+    @Test fun drawingModesRemainOrdinaryEditableObjects() {
+        with(Editor(Computer(),Book("Shapes")) {}) {
+            resize(WIDTH,HEIGHT)
+            choose(Tool.Polygon)
+            for(kind in PolygonKind.entries.drop(1)) {
+                polygon=kind
+                down(Offset(300f,300f)); move(Offset(100f,150f)); up()
+                assertEquals(kind.sides,page.items.last().pts.size)
+                assertNull(draft)
+            }
+            choose(Tool.Rect); equalSides=true
+            down(Offset(300f,300f)); move(Offset(100f,150f)); up()
+            assertEquals(Pt(150f,150f),page.items.last().pts.last())
+            choose(Tool.Arrow); angleLock=true
+            down(Offset(100f,100f)); move(Offset(260f,112f)); up()
+            assertEquals(Pt(260f,100f),page.items.last().pts.last())
+            val lib=Library(listOf(book))
+            assertEquals(lib,decode(lib.bytes()))
+        }
+    }
+
+    @Test fun markerEraserProtectsHandwriting() {
+        with(Editor(Computer(),Book("Notes")) {}) {
+            resize(WIDTH,HEIGHT)
+            weight=1.5f
+            choose(Tool.Marker); straightMarker=true; markerWidth=38f
+            down(Offset(50f,50f)); move(Offset(75f,90f)); move(Offset(100f,50f)); up()
+            assertEquals(2,page.items.single().pts.size)
+            assertEquals(38f,page.items.single().width)
+            choose(Tool.Pen); down(Offset(75f,50f)); up()
+            eraseFilter=EraseFilter.Marker
+            down(Offset(75f,50f),erase=true); up()
+            assertEquals(Tool.Pen,page.items.single().tool)
+            assertEquals(1.5f,page.items.single().width)
+            history(true)
+            selected=setOf(page.items.first().key)
+            reorder(true)
+            assertEquals(Tool.Marker,page.items.last().tool)
+            history(true)
+            assertEquals(Tool.Pen,page.items.last().tool)
+        }
+    }
+
+    @Test fun favoritePensAndCustomColors() {
+        assertNull(parseInk("zz0011"))
+        assertEquals(0xffab1234L,parseInk("#Ab1234"))
+        val folder=Files.createTempDirectory("pens").toFile()
+        try {
+            val favorite=Favorite(Nib.Mono,BLUE,1.5f,.5f)
+            Store(folder).writeFavorites(listOf(favorite))
+            val e=Editor(Computer(),Book("Pens")) {}
+            Store(folder).favorites().single().applyTo(e)
+            assertEquals(favorite,e.favorite())
+            assertEquals(0x80L,e.penColor shr 24)
+        } finally { folder.deleteRecursively() }
+    }
+
     @Test fun densePagesWithImagesUseScrollPreview() {
         val strokes=List(100) { Item(Tool.Pen,listOf(Pt(1f,1f),Pt(4f,5f))) }
         val image=imageItem(byteArrayOf(1),2f)

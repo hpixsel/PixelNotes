@@ -1,0 +1,216 @@
+package pixel
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.*
+import kotlin.math.*
+import kotlinx.coroutines.*
+
+@Composable private fun Chip(label:String,active:Boolean=false,action:()->Unit) {
+    Text(label,Modifier.padding(horizontal=2.dp).clip(round).background(if(active) Accent else Edge)
+        .clickable(onClick=action).padding(horizontal=13.dp,vertical=10.dp),
+        color=if(active) Back else Color(WHITE),fontWeight=FontWeight.SemiBold,fontSize=13.sp,maxLines=1)
+}
+@Composable private fun <T> Choices(current:T,options:List<T>,title:(T)->String,choose:(T)->Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        TextButton({ open=true }) {
+            Text(title(current),fontWeight=FontWeight.Bold)
+            Icon(Icons.Rounded.ExpandMore,null,Modifier.size(18.dp))
+        }
+        DropdownMenu(open,{ open=false },Modifier.background(Panel)) {
+            options.forEach { v ->
+                DropdownMenuItem(text={ Text(title(v),color=if(v==current)Accent else Color(WHITE)) },
+                    onClick={ choose(v); open=false },trailingIcon={ if(v==current) Icon(Icons.Rounded.Check,null,tint=Accent) })
+            }
+        }
+    }
+}
+
+@Composable fun InkSample(nib:Nib,ink:Long,width:Float,marker:Boolean=false) {
+    val measurer=rememberTextMeasurer()
+    Canvas(Modifier.fillMaxWidth().height(50.dp).clip(round).background(
+        if(Color(ink).luminance()<.21f) Color(WHITE) else Back)) {
+        val pts=List(73) { i ->
+            val t=i/72f
+            Pt(size.width*(.08f+.84f*t),size.height*(.5f+.18f*sin(t*4*PI).toFloat()),
+                .2f+.8f*sin(t*PI).toFloat())
+        }
+        paint(Item(if(marker) Tool.Marker else Tool.Pen,pts,ink,min(width.dp.toPx(),size.height*.6f),key="preview",nib=nib),measurer) { null }
+    }
+}
+private fun number(v:Float)=v.toString().removeSuffix(".0")
+@Composable private fun WidthPicker(e:Editor,kind:Tool) = with(e) {
+    val marker=kind==Tool.Marker
+    val pen=kind==Tool.Pen
+    val text=kind==Tool.Text
+    val value=when(kind) { Tool.Marker->markerWidth; Tool.Pen->weight; Tool.Text->textSize; else->shapeWidth }
+    val range=when(kind) { Tool.Marker->4f..80f; Tool.Text->10f..80f; else->.5f..16f }
+    val quick=when(kind) {
+        Tool.Marker->listOf(10f,18f,24f,36f,52f)
+        Tool.Text->listOf(14f,20f,28f,36f,48f)
+        else->listOf(1f,2f,3f,4f,7f)
+    }
+    fun set(v:Float) {
+        when(kind) { Tool.Marker->markerWidth=v; Tool.Pen->weight=v; Tool.Text->textSize=v; else->shapeWidth=v }
+    }
+    var open by remember(kind) { mutableStateOf(false) }
+    Row(verticalAlignment=Alignment.CenterVertically) {
+        val compact=kind in listOf(Tool.Table,Tool.Axes,Tool.Polygon,Tool.Marker,Tool.Rect,Tool.Ellipse)
+        (if(compact) listOf(quick[0],quick[2],quick[4]) else quick).forEach { w ->
+            Box(Modifier.size(37.dp).clip(round).background(if(value==w)Edge else Color.Transparent)
+                .semantics { contentDescription="Rozmiar "+number(w) }.clickable { set(w) },contentAlignment=Alignment.Center) {
+                if(text) Text(number(w),color=if(value==w)Accent else Color(WHITE))
+                else Box(Modifier.size(21.dp,(if(marker)w/4 else w).dp).background(if(value==w)Accent else Color(WHITE),CircleShape))
+            }
+        }
+        Box {
+            TextButton({ open=true }) {
+                Text(number(value),fontWeight=FontWeight.Bold)
+                Spacer(Modifier.width(5.dp))
+                Icon(Icons.Rounded.Tune,"Dokładny rozmiar",Modifier.size(17.dp))
+            }
+            DropdownMenu(open,{ open=false },Modifier.background(Panel)) {
+                Column(Modifier.width(294.dp).padding(horizontal=16.dp,vertical=10.dp)) {
+                    Text(if(text)"Rozmiar tekstu" else "Grubość kreski",fontWeight=FontWeight.Bold)
+                    Spacer(Modifier.height(10.dp))
+                    if(!text) InkSample(if(pen)nib else Nib.Mono,if(marker)markerColor else if(pen)penColor else ink,value,marker)
+                    Row(verticalAlignment=Alignment.CenterVertically) {
+                        val step=if(text || marker)1f else .5f
+                        Btn(Icons.Rounded.Remove,"Cieńsza",enabled=value>range.start) { set((value-step).coerceIn(range)) }
+                        Slider(value,{ set((it/step).roundToInt()*step) },Modifier.weight(1f),valueRange=range)
+                        Btn(Icons.Rounded.Add,"Grubsza",enabled=value<range.endInclusive) { set((value+step).coerceIn(range)) }
+                    }
+                    Text("Rozmiar  "+number(value),color=Accent,fontSize=13.sp)
+                    if(marker || pen) {
+                        val opacity=if(marker)markerAlpha else strokeAlpha
+                        Spacer(Modifier.height(15.dp))
+                        Text((if(marker)"Intensywność" else "Krycie")+"   "+(opacity*100).roundToInt()+"%",fontSize=14.sp)
+                        Slider(opacity,{ if(marker)markerAlpha=it else strokeAlpha=it },valueRange=.1f..1f,steps=17)
+                    }
+                    if(pen) {
+                        Text("Wygładzanie pisma",fontSize=14.sp)
+                        Choices(smoothing,Smoothing.entries,{ it.title }) { smoothing=it }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable private fun Favorites(e:Editor,store:Store,message:(String)->Unit) {
+    var saved by remember(store) { mutableStateOf(store.favorites()) }
+    var open by remember { mutableStateOf(false) }
+    val current=e.favorite()
+    fun update(next:List<Favorite>) {
+        try { store.writeFavorites(next); saved=next }
+        catch(_:Exception) { message("Nie udało się zapisać ulubionych pisaków.") }
+    }
+    Box {
+        Btn(if(current in saved)Icons.Rounded.Star else Icons.Rounded.StarBorder,"Ulubione pisaki") { open=true }
+        DropdownMenu(open,{ open=false },Modifier.background(Panel)) {
+            Column(Modifier.width(285.dp).padding(14.dp)) {
+                Text("Ulubione pisaki",fontWeight=FontWeight.Bold)
+                Text("Na tym urządzeniu   ·   "+saved.size+" / 6",fontSize=12.sp,color=Faint)
+                Spacer(Modifier.height(10.dp))
+                saved.forEach { f ->
+                    Row(verticalAlignment=Alignment.CenterVertically) {
+                        Row(Modifier.weight(1f).clip(round).clickable { f.applyTo(e); open=false }.padding(9.dp),
+                            verticalAlignment=Alignment.CenterVertically) {
+                            Box(Modifier.size(19.dp).background(Color(f.color),CircleShape))
+                            Spacer(Modifier.width(12.dp))
+                            Column {
+                                Text(f.nib.title+"  ·  "+number(f.size)+"  ·  "+(f.opacity*100).roundToInt()+"%",fontSize=13.sp)
+                                Text(f.smoothing.title,color=Faint,fontSize=11.sp)
+                            }
+                        }
+                        Btn(Icons.Rounded.Close,"Usuń z ulubionych") { update(saved-f) }
+                    }
+                }
+                TextButton({ update(saved+current) },enabled=current !in saved && saved.size<6) {
+                    Text(if(current in saved)"Pisak już zapisany" else if(saved.size==6)"Usuń pisak, żeby dodać nowy" else "+ Zapisz bieżący pisak")
+                }
+            }
+        }
+    }
+    saved.forEach { f ->
+        Box(Modifier.size(36.dp).clip(round).background(if(f==current)Edge else Color.Transparent)
+            .clickable { f.applyTo(e) }.semantics { contentDescription=f.nib.title+" "+number(f.size) },
+            contentAlignment=Alignment.Center) {
+            Icon(Icons.Rounded.Edit,null,tint=Color(f.color),modifier=Modifier.size(21.dp))
+        }
+    }
+}
+@Composable private fun SelectionOptions(e:Editor) = with(e) {
+    val picked=selection
+    Btn(Icons.Rounded.FlipToFront,"Na wierzch") { reorder(true) }
+    Btn(Icons.Rounded.FlipToBack,"Na spód") { reorder(false) }
+    if(picked.any { it.tool!=Tool.Image && it.tool!=Tool.Text }) {
+        fun adjustWidth(f:Float)=styleSelected {
+            if(it.tool==Tool.Image || it.tool==Tool.Text) it else it.copy(width=(it.width*f).coerceIn(.5f,100f))
+        }
+        Chip("Cieniej") { adjustWidth(.8f) }
+        Chip("Grubiej") { adjustWidth(1.25f) }
+    }
+    val shapes=picked.filter { it.tool in listOf(Tool.Rect,Tool.Ellipse,Tool.Polygon) }
+    if(shapes.isNotEmpty()) {
+        val filled=shapes.all { it.fill }
+        Btn(Icons.Rounded.FormatColorFill,"Wypełnienie",filled) {
+            styleSelected { if(it.tool in listOf(Tool.Rect,Tool.Ellipse,Tool.Polygon)) it.copy(fill=!filled) else it }
+        }
+    }
+    if(picked.any { it.tool!=Tool.Image }) InkColors(e)
+}
+@Composable fun ToolOptions(e:Editor,store:Store,message:(String)->Unit) = with(e) {
+    if(selected.isNotEmpty()) SelectionOptions(e)
+    else when(tool) {
+        Tool.Erase -> {
+            Choices(eraseFilter,EraseFilter.entries,{ it.title }) { eraseFilter=it }
+            listOf(5f,12f,24f,40f).forEach { r ->
+                Chip(number(r),eraserRadius==r) { eraserRadius=r }
+            }
+            Text("Rozmiar gumki",Modifier.padding(start=10.dp),color=Faint,fontSize=13.sp)
+        }
+        Tool.Pan -> {
+            for(p in listOf(100,125,150,200,300)) Chip("$p%",zoom==p/100f) {
+                if(p==100) reset() else transform(viewport/2f,Offset.Zero,p/100f/zoom)
+            }
+        }
+        Tool.Select -> {
+            Chip("Cała strona") { selected=page.items.map { it.key }.toSet() }
+            Chip("Pismo") { selected=page.items.filter { it.tool==Tool.Pen }.map { it.key }.toSet() }
+            Chip("Zakreślenia") { selected=page.items.filter { it.tool==Tool.Marker }.map { it.key }.toSet() }
+        }
+        else -> {
+            when(tool) {
+                Tool.Polygon -> {
+                    Choices(polygon,PolygonKind.entries,{ it.title }) { if(it!=polygon) { cancel(); polygon=it } }
+                    if(polygon==PolygonKind.Free) Btn(Icons.Rounded.Check,"Zamknij",enabled=(draft?.pts?.size ?: 0)>=3) { finishPolygon() }
+                }
+                Tool.Marker -> Chip(if(straightMarker)"Prosta" else "Odręcznie",straightMarker) { straightMarker=!straightMarker }
+                Tool.Line,Tool.Arrow -> Chip("Kąt 45°",angleLock) { angleLock=!angleLock }
+                Tool.Rect,Tool.Ellipse -> Chip(if(tool==Tool.Rect)"Kwadrat" else "Koło",equalSides) { equalSides=!equalSides }
+                else -> Unit
+            }
+            if(tool in listOf(Tool.Rect,Tool.Ellipse,Tool.Polygon,Tool.Line,Tool.Arrow))
+                Btn(Icons.Rounded.Grid4x4,"Przyciąganie",snap) { snap=!snap }
+            if(tool in listOf(Tool.Rect,Tool.Ellipse,Tool.Polygon))
+                Btn(Icons.Rounded.FormatColorFill,"Wypełnienie",fill) { fill=!fill }
+            InkColors(e)
+            WidthPicker(e,tool)
+            if(tool==Tool.Pen) Favorites(e,store,message)
+        }
+    }
+}

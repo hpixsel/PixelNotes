@@ -35,6 +35,21 @@ class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage
     var tool by mutableStateOf(Tool.Pen)
     var ink by mutableLongStateOf(if(page.pdf==null) WHITE else 0xff202634L)
     var weight by mutableFloatStateOf(4f)
+    var markerWidth by mutableFloatStateOf(24f)
+    var shapeWidth by mutableFloatStateOf(3f)
+    var textSize by mutableFloatStateOf(28f)
+    var straightMarker by mutableStateOf(false)
+    var smoothing by mutableStateOf(Smoothing.Off)
+    private var previousSample=Pt(0f,0f)
+    var eraserRadius by mutableFloatStateOf(12f)
+    var eraseFilter by mutableStateOf(EraseFilter.All)
+    var polygon by mutableStateOf(PolygonKind.Free)
+    var equalSides by mutableStateOf(false)
+    var angleLock by mutableStateOf(false)
+    var strokeAlpha by mutableFloatStateOf(1f)
+    var markerAlpha by mutableFloatStateOf(1f)
+    val penColor get()=withOpacity(ink,strokeAlpha)
+    val markerColor get()=withOpacity(ink,markerAlpha)
     var nib by mutableStateOf(Nib.Pressure)
     var pull by mutableFloatStateOf(0f)
     var addedPage by mutableStateOf<String?>(null)
@@ -168,6 +183,13 @@ class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage
         go(index+1)
     }
     fun choose(t:Tool) { cancel(); selected=emptySet(); tool=t }
+    fun styleSelected(transform:(Item)->Item) {
+        if(selected.isNotEmpty()) change(page.copy(items=page.items.map { if(it.key in selected) transform(it) else it }))
+    }
+    fun reorder(front:Boolean) {
+        val (picked,rest)=page.items.partition { it.key in selected }
+        change(page.copy(items=if(front) rest+picked else picked+rest))
+    }
     fun editSelected(transform:(Item)->Item?) {
         change(page.copy(items=page.items.mapNotNull { if(it.key in selected) transform(it) else it }))
         selected=emptySet()
@@ -222,15 +244,20 @@ class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage
         val p=position(o,pressure)
         lastPan=o
         anchor=p
+        previousSample=p
         if(p.x !in 0f..WIDTH || p.y !in 0f..HEIGHT) return
         when(actual) {
             Tool.Text -> { textStart=p; dialog="text" }
             Tool.Erase -> erase(p)
             Tool.Pan -> Unit
             Tool.Polygon -> {
+                if(polygon!=PolygonKind.Free) {
+                    draft=Item(actual,listOf(p),ink,shapeWidth,fill=fill)
+                    return
+                }
                 val points=draft?.pts.orEmpty()
                 if(points.size>=3 && points.first().distance(p)<20f) finishPolygon()
-                else draft=Item(actual,points+p,ink,weight,fill=fill)
+                else draft=Item(actual,points+p,ink,shapeWidth,fill=fill)
             }
             Tool.Select -> {
                 moving=selection.any { it.contains(p,10f) }
@@ -239,12 +266,14 @@ class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage
                     draft=Item(actual,listOf(p,p),MINT,2f)
                 }
             }
-            else -> draft=Item(actual,listOf(p),ink,if(actual==Tool.Marker) weight*6 else weight,
+            else -> draft=Item(actual,listOf(p),
+                when(actual) { Tool.Pen->penColor; Tool.Marker->markerColor; else->ink },
+                when(actual) { Tool.Pen->weight; Tool.Marker->markerWidth; else->shapeWidth },
                 config=if(actual==Tool.Table)table else axes,fill=fill,nib=if(actual==Tool.Pen)nib else Nib.Pressure)
         }
     }
     private fun erase(p:Pt) {
-        val it=page.items.lastOrNull { it.tool!=Tool.Image && it.key !in removed && it.hit(p,12f/zoom+it.width/2) }
+        val it=page.items.lastOrNull { eraseFilter.accepts(it.tool) && it.key !in removed && it.hit(p,eraserRadius/zoom+it.width/2) }
         if(it!=null) removed=removed+it.key
     }
     private var lastPan=Offset.Zero
@@ -254,8 +283,20 @@ class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage
         when(actual) {
             Tool.Pan -> { if(lastPan!=Offset.Zero) transform(o,o-lastPan,1f); lastPan=o }
             Tool.Erase -> erase(p)
-            Tool.Text,Tool.Polygon -> Unit
-            Tool.Pen,Tool.Marker -> draft?.let { if(it.pts.last().distance(p)>.35f) draft=it.copy(pts=it.pts+p) }
+            Tool.Text -> Unit
+            Tool.Polygon -> if(polygon!=PolygonKind.Free) {
+                draft=draft?.copy(pts=polygon.vertices(anchor,p))
+            }
+            Tool.Pen,Tool.Marker -> draft?.let {
+                if(actual==Tool.Marker && straightMarker) draft=it.copy(pts=listOf(anchor,p))
+                else if(it.pts.last().distance(p)>.35f) {
+                    val points=if(actual==Tool.Pen) smoothing.append(it.pts,previousSample,p) else it.pts+p
+                    previousSample=it.pts.last()
+                    draft=it.copy(pts=points)
+                }
+            }
+            Tool.Line,Tool.Arrow -> draft=draft?.copy(pts=listOf(anchor,if(angleLock) angleEndpoint(anchor,p) else p))
+            Tool.Rect,Tool.Ellipse -> draft=draft?.copy(pts=listOf(anchor,if(equalSides) squareEndpoint(anchor,p) else p))
             else -> draft=draft?.copy(pts=listOf(anchor,p))
         }
     }
@@ -266,7 +307,10 @@ class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage
         } else if(removed.isNotEmpty()) change(page.copy(items=page.items.filterNot { it.key in removed }))
         else draft?.let { d ->
             when(d.tool) {
-                Tool.Polygon -> return
+                Tool.Polygon -> {
+                    if(polygon==PolygonKind.Free) return
+                    if(d.right-d.left>3f && d.bottom-d.top>3f) change(page.copy(items=page.items+d))
+                }
                 Tool.Select -> {
                     val hits=if(d.pts.first().distance(d.pts.last())<8f)
                         listOfNotNull(page.items.lastOrNull { it.hit(anchor,10f) })

@@ -156,7 +156,9 @@ private val tools=mapOf(
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().height(54.dp).horizontalScroll(rememberScrollState()).padding(horizontal=10.dp),verticalAlignment=Alignment.CenterVertically) {
+        val optionsScroll=rememberScrollState()
+        LaunchedEffect(tool,selected.isEmpty()) { optionsScroll.scrollTo(0) }
+        Row(Modifier.fillMaxWidth().height(54.dp).horizontalScroll(optionsScroll).padding(horizontal=10.dp),verticalAlignment=Alignment.CenterVertically) {
             if(selected.isNotEmpty()) {
                 if(selection.singleOrNull()?.tool !in listOf(Tool.Axes,Tool.Table)) Text("Zaznaczono: ${selected.size}",color=Accent)
                 Btn(Icons.Rounded.ContentCopy,"Powiel") { duplicate() }
@@ -168,18 +170,10 @@ private val tools=mapOf(
             } else {
                 if(tool==Tool.Pen) PenMenu(e) else Text(tool.title,Modifier.padding(horizontal=10.dp),color=Accent,fontWeight=FontWeight.Bold,fontSize=14.sp)
                 if(tool==Tool.Axes || tool==Tool.Table) Btn(Icons.Rounded.Tune,"Parametry") { dialog="config" }
-                if(tool==Tool.Polygon) Btn(Icons.Rounded.Check,"Zamknij",enabled=(draft?.pts?.size ?: 0)>=3) { finishPolygon() }
             }
             val focus=if(selected.isEmpty())tool else selection.singleOrNull()?.tool
             if(focus==Tool.Axes || focus==Tool.Table) QuickGrid(e,focus)
-            InkColors(e)
-            listOf(2f,4f,7f).forEach { w ->
-                Box(Modifier.size(38.dp).clip(round).background(if(weight==w)Edge else Color.Transparent).clickable { weight=w },contentAlignment=Alignment.Center) {
-                    Box(Modifier.size(22.dp,w.dp).background(Color(WHITE),CircleShape))
-                }
-            }
-            Btn(Icons.Rounded.Grid4x4,"Przyciąganie",snap) { snap=!snap }
-            Btn(Icons.Rounded.FormatColorFill,"Wypełnienie",fill) { fill=!fill }
+            ToolOptions(e,store,message)
         }
         Row(Modifier.weight(1f)) {
             Column(Modifier.width(58.dp).fillMaxHeight().background(Panel).verticalScroll(rememberScrollState()).padding(vertical=8.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(4.dp)) {
@@ -288,7 +282,7 @@ private val tools=mapOf(
             var text by remember { mutableStateOf(old?.text ?: "") }
             modal("Tekst",close,"Zapisz",text.isNotBlank(),{
                 val pt=old?.pts?.first() ?: textStart
-                val h=old?.width ?: (20+weight*2)
+                val h=old?.width ?: textSize
                 val entry=Item(Tool.Text,listOf(pt,pt+Pt(h*.57f*text.length,h*1.35f)),old?.color ?: ink,h,text)
                 if(old==null) change(page.copy(items=page.items+entry)) else editSelected { entry }
                 close()
