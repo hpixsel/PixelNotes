@@ -26,13 +26,18 @@ class MainActivity:ComponentActivity(),Platform {
     override val version=BuildConfig.VERSION_NAME
     override val ext="apk"
     private var back:()->Boolean={ false }
+    private val picking=androidx.compose.runtime.mutableStateOf(false)
     private var receive:((String,ByteArray)->Unit)?=null
     private var pending:ByteArray?=null
     private fun toast(msg:String)=Toast.makeText(this,msg,Toast.LENGTH_LONG).show()
     private val reader=registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val cb=receive
         receive=null
-        if(uri!=null && cb!=null) lifecycleScope.launch {
+        if(uri==null || cb==null) {
+            picking.value=false
+            return@registerForActivityResult
+        }
+        lifecycleScope.launch {
             try {
                 val data=withContext(Dispatchers.IO) {
                     contentResolver.openInputStream(uri)!!.use { input ->
@@ -49,6 +54,7 @@ class MainActivity:ComponentActivity(),Platform {
                 }
                 cb(uri.lastPathSegment ?: "",data)
             } catch(_:Exception) { toast("Błąd odczytu. Limit pliku wynosi 80 MiB.") }
+            finally { picking.value=false }
         }
     }
     private val writer=registerForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
@@ -66,15 +72,29 @@ class MainActivity:ComponentActivity(),Platform {
         enableEdgeToEdge()
         val store=Store(filesDir)
         onBackPressedDispatcher.addCallback(this) { if(!back()) moveTaskToBack(true) }
-        setContent { App(this,store) { back=it } }
+        setContent {
+            App(this,store) { back=it }
+            if(picking.value) androidx.compose.material3.AlertDialog(
+                onDismissRequest={}, confirmButton={},
+                text={ androidx.compose.material3.Text("Odczytywanie pliku…") }
+            )
+        }
     }
     override fun openUrl(url:String) {
         runCatching { startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url))) }.onFailure { toast(url) }
     }
     override fun save(name:String,data:ByteArray) { pending=data; writer.launch(name) }
     override fun pick(accept:String,callback:(String,ByteArray)->Unit) {
+        if(picking.value) return
+        picking.value=true
         receive=callback
-        reader.launch(if(accept=="image") arrayOf("image/*","application/pdf") else arrayOf("*/*"))
+        try {
+            reader.launch(if(accept=="image") arrayOf("image/*","application/pdf") else arrayOf("*/*"))
+        } catch(_:android.content.ActivityNotFoundException) {
+            picking.value=false
+            receive=null
+            toast("Brak systemowego selektora plików")
+        }
     }
     override fun bitmap(data:ByteArray)=BitmapFactory.decodeByteArray(data,0,data.size).asImageBitmap()
     private fun encode(b:Bitmap,format:Bitmap.CompressFormat)=ByteArrayOutputStream().use {
