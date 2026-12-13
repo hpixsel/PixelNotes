@@ -218,6 +218,7 @@ private fun number(v:Float)=v.toString().removeSuffix(".0")
     picked.firstOrNull { it.tool==Tool.Rect }?.let { rect ->
         CornerPicker(rect.cornerPercent) { v -> styleSelected { it.withCorners(v) } }
     }
+    if(picked.size==1 && picked[0].tool==Tool.Image) Btn(Icons.Rounded.Crop,"Przytnij") { startCrop() }
     Btn(Icons.Rounded.FlipToFront,"Na wierzch") { reorder(true) }
     Btn(Icons.Rounded.FlipToBack,"Na spód") { reorder(false) }
     if(picked.any { it.tool!=Tool.Image && it.tool!=Tool.Text }) {
@@ -236,8 +237,15 @@ private fun number(v:Float)=v.toString().removeSuffix(".0")
     }
     if(picked.any { it.tool!=Tool.Image }) InkColors(e)
 }
+@Composable private fun CropOptions(e:Editor) = with(e) {
+    Text("Przeciągnij krawędzie lub narożniki",Modifier.padding(horizontal=8.dp),color=Faint,fontSize=13.sp)
+    Chip("Cały obraz") { crop=FULL_CROP }
+    Chip("Anuluj") { cropKey=null }
+    Chip("Przytnij",true) { applyCrop() }
+}
 @Composable fun ToolOptions(e:Editor,store:Store,message:(String)->Unit) = with(e) {
-    if(selected.isNotEmpty()) SelectionOptions(e)
+    if(cropping!=null) CropOptions(e)
+    else if(selected.isNotEmpty()) SelectionOptions(e)
     else when(tool) {
         Tool.Erase -> {
             Chip("Całe linie",!eraseArea) { eraseArea=false }

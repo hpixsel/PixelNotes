@@ -139,3 +139,39 @@ fun DrawScope.selectionHandles(frame:SelectionFrame,unit:Float,stretch:Boolean) 
     drawLine(Back,end,end+Offset(-1f,5f)*unit,2*unit)
     drawLine(Back,end,end+Offset(4f,2f)*unit,2*unit)
 }
+
+// Image crop, in 0..1 fractions of the image's own width and height.
+val FULL_CROP=SelectionFrame(0f,0f,1f,1f)
+fun isJpeg(d:ByteArray)=d.size>2 && d[0]==0xFF.toByte() && d[1]==0xD8.toByte()
+/** Edges near [f] (left, top, right, bottom) the finger grabs; empty moves the whole crop; null misses it. */
+fun SelectionFrame.grab(f:Pt,tx:Float,ty:Float):Set<Grip>? {
+    val inY=f.y in top-ty..bottom+ty
+    val inX=f.x in left-tx..right+tx
+    val edges=buildSet {
+        if(inY && abs(f.x-left)<tx) add(Grip.Left)
+        if(inY && abs(f.x-right)<tx) add(Grip.Right)
+        if(inX && abs(f.y-top)<ty) add(Grip.Top)
+        if(inX && abs(f.y-bottom)<ty) add(Grip.Bottom)
+    }
+    return if(edges.isNotEmpty()) edges else if(contains(f)) emptySet() else null
+}
+fun SelectionFrame.dragCrop(edges:Set<Grip>,d:Pt,min:Float=.05f):SelectionFrame {
+    if(edges.isEmpty()) {
+        val dx=d.x.coerceIn(-left,1f-right)
+        val dy=d.y.coerceIn(-top,1f-bottom)
+        return SelectionFrame(left+dx,top+dy,right+dx,bottom+dy)
+    }
+    return SelectionFrame(
+        if(Grip.Left in edges) (left+d.x).coerceIn(0f,right-min) else left,
+        if(Grip.Top in edges) (top+d.y).coerceIn(0f,bottom-min) else top,
+        if(Grip.Right in edges) (right+d.x).coerceIn(left+min,1f) else right,
+        if(Grip.Bottom in edges) (bottom+d.y).coerceIn(top+min,1f) else bottom)
+}
+/** The image item showing only the cropped part, in the same place on the page. */
+fun Item.cropped(c:SelectionFrame,data:String):Item {
+    val box=copy(pts=corners()).localBox()
+    val corners=listOf(Pt(c.left,c.top),Pt(c.right,c.top),Pt(c.right,c.bottom),Pt(c.left,c.bottom))
+        .map { box.world(Pt(it.x*box.w,it.y*box.h)) }
+    val pts=if(oriented) corners else listOf(Pt(corners.minOf { it.x },corners.minOf { it.y }),Pt(corners.maxOf { it.x },corners.maxOf { it.y }))
+    return copy(pts=pts,text=data)
+}

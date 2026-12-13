@@ -172,6 +172,14 @@ class MainActivity:ComponentActivity(),Platform {
         check(b.compress(format,90,it)); it.toByteArray()
     }
     override fun png(bitmap:ImageBitmap)=encode(bitmap.asAndroidBitmap(),Bitmap.CompressFormat.PNG)
+    override fun crop(data:ByteArray,l:Float,t:Float,r:Float,b:Float):ByteArray {
+        val src=checkNotNull(BitmapFactory.decodeByteArray(data,0,data.size))
+        val x=(l*src.width).roundToInt().coerceIn(0,src.width-1)
+        val y=(t*src.height).roundToInt().coerceIn(0,src.height-1)
+        val w=((r-l)*src.width).roundToInt().coerceIn(1,src.width-x)
+        val h=((b-t)*src.height).roundToInt().coerceIn(1,src.height-y)
+        return encode(Bitmap.createBitmap(src,x,y,w,h),if(isJpeg(data)) Bitmap.CompressFormat.JPEG else Bitmap.CompressFormat.PNG)
+    }
     override fun pages(data:ByteArray,pdf:Boolean):List<Item> {
         if(!pdf) {
             val opts=BitmapFactory.Options().apply { inJustDecodeBounds=true }

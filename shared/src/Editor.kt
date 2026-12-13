@@ -20,6 +20,8 @@ interface Platform {
     fun bitmap(data:ByteArray):ImageBitmap
     fun pages(data:ByteArray,pdf:Boolean):List<Item>
     fun png(bitmap:ImageBitmap):ByteArray
+    /** The part of an encoded image between fractions l,t,r,b, in the source format where possible. */
+    fun crop(data:ByteArray,l:Float,t:Float,r:Float,b:Float):ByteArray
     fun pointer(editor:Editor):Modifier
 }
 
@@ -49,6 +51,25 @@ class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage
     private var lastErase:Pt?=null
     /** Where the eraser reaches: shown while erasing and while the pen hovers. */
     var eraserAt by mutableStateOf<Pt?>(null)
+    var cropKey by mutableStateOf<String?>(null)
+    var crop by mutableStateOf(FULL_CROP)
+    private var cropGrab:Set<Grip>?=null
+    private var cropFrom=Pt(0f,0f)
+    val cropping get()=page.items.firstOrNull { it.key==cropKey }
+    fun startCrop() { cropKey=selection.singleOrNull { it.tool==Tool.Image }?.key; crop=FULL_CROP }
+    private fun cropPoint(o:Offset):Pt? {
+        val box=cropping?.let { it.copy(pts=it.corners()).localBox() } ?: return null
+        val l=box.local(position(o))
+        return Pt(l.x/box.w,l.y/box.h)
+    }
+    fun applyCrop() {
+        val item=cropping
+        val c=crop
+        cropKey=null
+        if(item==null || c==FULL_CROP) return
+        val data=runCatching { platform.crop(Base64.getDecoder().decode(item.text),c.left,c.top,c.right,c.bottom) }.getOrNull() ?: return
+        change(page.copy(items=page.items.map { if(it.key==item.key) it.cropped(c,Base64.getEncoder().encodeToString(data)) else it }))
+    }
     fun hover(o:Offset?,button:Boolean=false) {
         eraserAt=o?.takeIf { draft==null && gesture==null && (tool==Tool.Erase || button) }?.let { position(it) }
     }
@@ -218,7 +239,7 @@ class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage
         update(book.copy(pages=book.pages.toMutableList().apply { addAll(index+1,pages.map { it.copy(section=page.section) }) }))
         go(index+1)
     }
-    fun choose(t:Tool) { cancel(); selected=emptySet(); multiPick=false; tool=t }
+    fun choose(t:Tool) { cancel(); cropKey=null; selected=emptySet(); multiPick=false; tool=t }
     fun styleSelected(transform:(Item)->Item) {
         if(selected.isNotEmpty()) change(page.copy(items=page.items.map { if(it.key in selected) transform(it) else it }))
     }
@@ -277,6 +298,14 @@ class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage
     }
 
     fun down(o:Offset,pressure:Float=1f,erase:Boolean=false) {
+        if(cropKey!=null) {
+            val f=cropPoint(o) ?: return
+            val box=cropping!!.let { it.copy(pts=it.corners()).localBox() }
+            val reach=22f*handleUnit
+            cropGrab=crop.grab(f,reach/box.w,reach/box.h)
+            cropFrom=f
+            return
+        }
         if(draft==null) select(at(o.y))
         addedPage=null
         pull=0f
@@ -340,6 +369,11 @@ class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage
     }
     private var lastPan=Offset.Zero
     fun move(o:Offset,pressure:Float=1f) {
+        if(cropKey!=null) {
+            val f=cropPoint(o) ?: return
+            cropGrab?.let { crop=crop.dragCrop(it,f-cropFrom); cropFrom=f }
+            return
+        }
         val p=position(o,pressure)
         gesture?.let {
             preview=if(p.distance(it.start)>2f*it.unit) it.transform(p) else null
@@ -366,6 +400,7 @@ class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage
         }
     }
     fun up() {
+        if(cropKey!=null) { cropGrab=null; return }
         if(gesture!=null) {
             preview?.let(::applyTransform)
         } else if(removed.isNotEmpty()) change(page.copy(items=page.items.flatMap { if(it.key in removed) pieces[it.key].orEmpty() else listOf(it) }))

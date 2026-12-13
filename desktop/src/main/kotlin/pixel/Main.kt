@@ -72,6 +72,14 @@ class Computer:Platform {
         }
     }
     override fun bitmap(data:ByteArray)=org.jetbrains.skia.Image.makeFromEncoded(data).toComposeImageBitmap()
+    override fun crop(data:ByteArray,l:Float,t:Float,r:Float,b:Float):ByteArray {
+        val src=checkNotNull(ImageIO.read(java.io.ByteArrayInputStream(data)))
+        val x=Math.round(l*src.width).coerceIn(0,src.width-1)
+        val y=Math.round(t*src.height).coerceIn(0,src.height-1)
+        val w=Math.round((r-l)*src.width).coerceIn(1,src.width-x)
+        val h=Math.round((b-t)*src.height).coerceIn(1,src.height-y)
+        return ByteArrayOutputStream().use { out -> check(ImageIO.write(src.getSubimage(x,y,w,h),if(isJpeg(data))"jpg" else "png",out)); out.toByteArray() }
+    }
     override fun png(bitmap:ImageBitmap)=org.jetbrains.skia.Image.makeFromBitmap(bitmap.asSkiaBitmap()).encodeToData()!!.bytes
     override fun pages(data:ByteArray,pdf:Boolean):List<Item> {
         var total=0

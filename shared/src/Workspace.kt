@@ -243,7 +243,28 @@ private val tools=mapOf(
                                 drawCircle(Color(MINT),r,Offset(c.x,c.y),style=Stroke(1.5f/(scale*zoom)))
                             }
                             draft?.let { paint(it,measurer,::image) }
-                            if(selected.isNotEmpty()) {
+                            val cut=cropping
+                            if(cut!=null) {
+                                val box=cut.copy(pts=cut.corners()).localBox()
+                                withTransform({ translate(box.origin.x,box.origin.y); rotate(box.angle,Offset.Zero); scale(1f,box.handedness,Offset.Zero) }) {
+                                    val c=crop
+                                    val l=c.left*box.w; val t=c.top*box.h; val r=c.right*box.w; val b=c.bottom*box.h
+                                    val shade=Color(0xAA000000)
+                                    drawRect(shade,Offset.Zero,Size(box.w,t))
+                                    drawRect(shade,Offset(0f,b),Size(box.w,box.h-b))
+                                    drawRect(shade,Offset(0f,t),Size(l,b-t))
+                                    drawRect(shade,Offset(r,t),Size(box.w-r,b-t))
+                                    val u=handleUnit
+                                    drawRect(Accent,Offset(l,t),Size(r-l,b-t),style=Stroke(2f*u))
+                                    val arm=kotlin.math.min(18f*u,kotlin.math.min(r-l,b-t)/2)
+                                    for((x,sx) in listOf(l to 1f,r to -1f)) for((y,sy) in listOf(t to 1f,b to -1f)) {
+                                        drawLine(Accent,Offset(x,y),Offset(x+sx*arm,y),5f*u)
+                                        drawLine(Accent,Offset(x,y),Offset(x,y+sy*arm),5f*u)
+                                    }
+                                    for((x,y) in listOf((l+r)/2 to t,(l+r)/2 to b,l to (t+b)/2,r to (t+b)/2)) drawCircle(Accent,5f*u,Offset(x,y))
+                                }
+                            }
+                            else if(selected.isNotEmpty()) {
                                 val transform=preview
                                 val items=selection
                                 val shown=if(transform==null) items else items.map(transform::apply)

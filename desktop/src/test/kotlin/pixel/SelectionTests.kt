@@ -123,4 +123,21 @@ class SelectionTests {
             assertEquals(50f,local.local(local.world(Pt(50f,30f))).x,.001f)
         }
     }
+    @Test fun cropKeepsTheChosenPartInPlace() {
+        // Dragging the right edge in by a quarter and the whole crop down, clamped to the image.
+        var c=FULL_CROP.dragCrop(setOf(Grip.Right),Pt(-.25f,0f))
+        assertEquals(SelectionFrame(0f,0f,.75f,1f),c)
+        assertEquals(c,c.dragCrop(emptySet(),Pt(0f,.5f)))
+        c=SelectionFrame(.5f,.5f,1f,1f)
+        assertEquals(setOf(Grip.Left,Grip.Top),c.grab(Pt(.51f,.49f),.03f,.03f))
+        assertNull(c.grab(Pt(.1f,.1f),.03f,.03f))
+        val image=Item(Tool.Image,listOf(Pt(100f,100f),Pt(300f,200f)),text="a")
+        assertEquals(listOf(Pt(200f,150f),Pt(300f,200f)),image.cropped(c,"b").pts)
+        // A 90° rotated image keeps four corners and the crop follows its own axes.
+        val turned=image.copy(pts=listOf(Pt(300f,100f),Pt(300f,300f),Pt(200f,300f),Pt(200f,100f)))
+        val cut=turned.cropped(c,"b")
+        assertEquals(4,cut.pts.size)
+        assertEquals(Pt(250f,200f),cut.pts[0])
+        assertEquals(Pt(200f,300f),cut.pts[2])
+    }
 }
