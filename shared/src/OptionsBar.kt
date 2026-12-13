@@ -240,6 +240,8 @@ private fun number(v:Float)=v.toString().removeSuffix(".0")
     if(selected.isNotEmpty()) SelectionOptions(e)
     else when(tool) {
         Tool.Erase -> {
+            Chip("Całe linie",!eraseArea) { eraseArea=false }
+            Chip("Obszar",eraseArea) { eraseArea=true }
             Choices(eraseFilter,EraseFilter.entries,{ it.title }) { eraseFilter=it }
             listOf(5f,12f,24f,40f).forEach { r ->
                 Chip(number(r),eraserRadius==r) { eraserRadius=r }

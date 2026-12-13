@@ -8,6 +8,17 @@ import java.util.concurrent.TimeUnit
 import kotlin.test.*
 
 class PixelTests {
+    @Test fun areaEraserSplitsStrokes() {
+        // A simplified import stroke: one long segment the eraser crosses in the middle.
+        val line=Item(Tool.Pen,listOf(Pt(0f,100f),Pt(400f,100f)),width=2f)
+        val parts=line.cut(Pt(200f,100f),20f)!!
+        assertEquals(2,parts.size)
+        assertTrue(parts[0].right<=181f && parts[1].left>=179f)
+        assertEquals(setOf(0f,400f),setOf(parts[0].left,parts[1].right))
+        assertNull(line.cut(Pt(200f,200f),20f))
+        assertEquals(emptyList(),Item(Tool.Pen,listOf(Pt(5f,5f),Pt(6f,5f))).cut(Pt(5f,5f),10f))
+        assertNull(Item(Tool.Rect,listOf(Pt(0f,0f),Pt(50f,50f))).cut(Pt(0f,0f),10f))
+    }
     @Test fun roundedRectangleCreationSelectionAndStorage() {
         with(Editor(Computer(),Book("Corners")) {}) {
             resize(WIDTH,HEIGHT)

@@ -19,7 +19,7 @@ Android z rysikiem · Windows · Linux
 
 ## Od zadania do powtórki
 
-1. **Napisz rozwiązanie.** Wybierz pióro z naciskiem, cienkopis o stałej szerokości, ołówek albo pędzel. Dotknij liczby obok próbek grubości, żeby ustawić rozmiar, krycie i wygładzanie. Paleta zawiera 36 kolorów i własne odcienie RGB lub HEX. Pod gwiazdką zapiszesz do sześciu ulubionych pisaków na urządzeniu.
+1. **Napisz rozwiązanie.** Wybierz pióro z naciskiem, cienkopis o stałej szerokości, ołówek albo pędzel. Dotknij liczby obok próbek grubości, żeby ustawić rozmiar, krycie i wygładzanie. Paleta zawiera 36 kolorów i własne odcienie RGB lub HEX. Pod gwiazdką zapiszesz do sześciu ulubionych pisaków na urządzeniu. Gumka usuwa całe linie albo, w trybie „Obszar”, tylko fragment pod końcówką rysika.
 2. **Wstaw wykres obok obliczeń.** Przeciągnij po kartce narzędziem XY. Podziałkę osi oraz liczbę kolumn i wierszy tabeli zmieniasz przyciskami − i + na górnym pasku. Ponowne dotknięcie ikony otwiera pełne ustawienia. Przyciągaj odcinki do siatki, zaznacz obszar wielokątem i podpisz wynik.
 3. **Ułóż elementy na stronie.** Z menu strony wstaw obraz obok notatek. W trybie „Zaznacz” stuknij obiekt, obejmij kilka ramką albo włącz „Wiele”, wskaż elementy po kolei i wybierz „Gotowe”. Przeciągnij środek, żeby przesunąć grupę, narożnik, żeby zmienić rozmiar, lub okrągły uchwyt, żeby ją obrócić. Menu „Przekształć” pozwala też odbijać i wyśrodkować zaznaczenie. Do przewijania w trybie zaznaczania użyj dwóch palców.
 4. **Trzymaj przedmiot w jednym zeszycie.** Zakładki na dolnym pasku, np. Wykłady i Ćwiczenia, mają własne strony i numerację. Strony przewijasz w sposób ciągły, jedna pod drugą, a strzałki i licznik służą do szybkiego skoku. Zeszyt otwiera się na ostatnio oglądanej stronie. Nową stronę dodasz przyciskiem albo przeciągając kartkę w górę na końcu zakładki.
@@ -27,13 +27,13 @@ Android z rysikiem · Windows · Linux
 
 ## Instalacja i aktualizacje
 
-W [GitHub Releases](https://github.com/hpixsel/PixelNotes/releases/latest) wybierz plik dla swojego systemu. Wydanie **0.3.0 jest wersją testową**. Zacznij od przykładowych zeszytów i zachowaj kopie oryginalnych materiałów.
+W [GitHub Releases](https://github.com/hpixsel/PixelNotes/releases/latest) wybierz plik dla swojego systemu. Wydanie **0.3.1 jest wersją testową**. Zacznij od przykładowych zeszytów i zachowaj kopie oryginalnych materiałów.
 
 | System | Pakiet | Instalacja |
 |---|---|---|
 | Android 9+ | APK | Otwórz podpisany pakiet. Do pisania potrzebny jest rysik lub mysz. |
 | Windows x64 | MSI | Uruchom instalator. Pakiet zawiera środowisko Java. |
-| Ubuntu / Debian x64 | DEB | W katalogu pobierania uruchom `sudo apt install ./PixelNotes-0.3.0.deb`. |
+| Ubuntu / Debian x64 | DEB | W katalogu pobierania uruchom `sudo apt install ./PixelNotes-0.3.1.deb`. |
 
 **Ustawienia → Sprawdź aktualizacje na GitHubie** odczytuje najnowsze wydanie i proponuje pobranie odpowiedniego instalatora. Instalację potwierdzasz w systemie. Przed aktualizacją wyeksportuj bibliotekę. Zachowaj zainstalowaną aplikację podczas aktualizacji APK.
 

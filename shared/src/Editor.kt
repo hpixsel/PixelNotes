@@ -43,6 +43,10 @@ class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage
     private var previousSample=Pt(0f,0f)
     var eraserRadius by mutableFloatStateOf(12f)
     var eraseFilter by mutableStateOf(EraseFilter.All)
+    var eraseArea by mutableStateOf(false)
+    /** Area eraser: what is left of each cut stroke, keyed by the original stroke. */
+    var pieces by mutableStateOf(emptyMap<String,List<Item>>())
+    private var lastErase:Pt?=null
     var polygon by mutableStateOf(PolygonKind.Free)
     var equalSides by mutableStateOf(false)
     var rectCorners by mutableIntStateOf(0)
@@ -305,8 +309,28 @@ class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage
         }
     }
     private fun erase(p:Pt) {
+        if(eraseArea) return cutArea(p)
         val it=page.items.lastOrNull { eraseFilter.accepts(it.tool) && it.key !in removed && it.hit(p,eraserRadius/zoom+it.width/2) }
         if(it!=null) removed=removed+it.key
+    }
+    private fun cutArea(p:Pt) {
+        val r=eraserRadius/zoom
+        val from=lastErase ?: p
+        lastErase=p
+        val steps=ceil(from.distance(p)/(r/2)).toInt().coerceIn(1,200)
+        var next=pieces
+        for(item in page.items) {
+            if(!eraseFilter.accepts(item.tool)) continue
+            var parts=next[item.key] ?: listOf(item)
+            var touched=false
+            for(s in 1..steps) {
+                val t=s.toFloat()/steps
+                val c=Pt(from.x+(p.x-from.x)*t,from.y+(p.y-from.y)*t)
+                parts=parts.flatMap { part -> part.cut(c,r+part.width/2)?.also { touched=true } ?: listOf(part) }
+            }
+            if(touched) next=next+(item.key to parts)
+        }
+        if(next!==pieces) { pieces=next; removed=next.keys }
     }
     private var lastPan=Offset.Zero
     fun move(o:Offset,pressure:Float=1f) {
@@ -338,7 +362,7 @@ class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage
     fun up() {
         if(gesture!=null) {
             preview?.let(::applyTransform)
-        } else if(removed.isNotEmpty()) change(page.copy(items=page.items.filterNot { it.key in removed }))
+        } else if(removed.isNotEmpty()) change(page.copy(items=page.items.flatMap { if(it.key in removed) pieces[it.key].orEmpty() else listOf(it) }))
         else draft?.let { d ->
             when(d.tool) {
                 Tool.Polygon -> {
@@ -366,5 +390,5 @@ class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage
         draft?.takeIf { it.tool==Tool.Polygon && it.pts.size>=3 }?.let { change(page.copy(items=page.items+it)) }
         cancel()
     }
-    fun cancel() { draft=null; gesture=null; preview=null; lastPan=Offset.Zero; removed=emptySet() }
+    fun cancel() { draft=null; gesture=null; preview=null; lastPan=Offset.Zero; removed=emptySet(); pieces=emptyMap(); lastErase=null }
 }

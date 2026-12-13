@@ -218,3 +218,32 @@ class Store(val dir:File) {
         }
     }
 }
+
+private fun near(a:Pt,b:Pt,c:Pt):Float {
+    val v=b-a
+    val t=(((c.x-a.x)*v.x+(c.y-a.y)*v.y)/(v.x*v.x+v.y*v.y).coerceAtLeast(.001f)).coerceIn(0f,1f)
+    return c.distance(Pt(a.x+v.x*t,a.y+v.y*t))
+}
+/** Area eraser: the parts of a freehand stroke left outside a circle, or null when the circle misses it. */
+fun Item.cut(c:Pt,r:Float):List<Item>? {
+    if(tool!=Tool.Pen && tool!=Tool.Marker || !contains(c,r)) return null
+    if(pts.first().distance(c)>r && (1..pts.lastIndex).none { near(pts[it-1],pts[it],c)<=r }) return null
+    val runs=mutableListOf<List<Pt>>()
+    var run=mutableListOf<Pt>()
+    fun keep(p:Pt) {
+        if(p.distance(c)>r) run.add(p)
+        else if(run.isNotEmpty()) { runs.add(run); run=mutableListOf() }
+    }
+    keep(pts.first())
+    for(i in 1..pts.lastIndex) {
+        val a=pts[i-1]; val b=pts[i]
+        // Imported strokes are simplified, so long segments are resampled where the circle crosses them.
+        if(near(a,b,c)<=r) {
+            val n=ceil(a.distance(b)/(r/4).coerceAtLeast(.25f)).toInt().coerceIn(1,4000)
+            for(k in 1 until n) { val t=k.toFloat()/n; keep(Pt(a.x+(b.x-a.x)*t,a.y+(b.y-a.y)*t,a.force+(b.force-a.force)*t)) }
+        }
+        keep(b)
+    }
+    if(run.isNotEmpty()) runs.add(run)
+    return runs.filter { it.size>=2 }.map { copy(pts=it,key=id()) }
+}
