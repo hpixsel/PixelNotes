@@ -21,7 +21,7 @@ Android z rysikiem · Windows · Linux
 
 1. **Napisz rozwiązanie.** Wybierz pióro z naciskiem, cienkopis o stałej szerokości, ołówek albo pędzel. Dotknij liczby obok próbek grubości, żeby ustawić rozmiar, krycie i wygładzanie. Paleta zawiera 36 kolorów i własne odcienie RGB lub HEX. Pod gwiazdką zapiszesz do sześciu ulubionych pisaków na urządzeniu.
 2. **Wstaw wykres obok obliczeń.** Przeciągnij po kartce narzędziem XY. Podziałkę osi oraz liczbę kolumn i wierszy tabeli zmieniasz przyciskami − i + na górnym pasku. Ponowne dotknięcie ikony otwiera pełne ustawienia. Przyciągaj odcinki do siatki, zaznacz obszar wielokątem i podpisz wynik.
-3. **Zrób kolejny krok.** Zaznacz grupę ramką, powiel ją i przesuń. Wstawiaj tabele, strzałki, elipsy i prostokąty. PDF lub obraz dodasz z menu strony.
+3. **Ułóż elementy na stronie.** Z menu strony wstaw obraz obok notatek. W trybie „Zaznacz” stuknij obiekt, obejmij kilka ramką albo włącz „Wiele”, wskaż elementy po kolei i wybierz „Gotowe”. Przeciągnij środek, żeby przesunąć grupę, narożnik, żeby zmienić rozmiar, lub okrągły uchwyt, żeby ją obrócić. Menu „Przekształć” pozwala też odbijać i wyśrodkować zaznaczenie. Do przewijania w trybie zaznaczania użyj dwóch palców.
 4. **Trzymaj przedmiot w jednym zeszycie.** Zakładki na dolnym pasku, np. Wykłady i Ćwiczenia, mają własne strony i numerację. Strony przewijasz w sposób ciągły, jedna pod drugą, a strzałki i licznik służą do szybkiego skoku. Zeszyt otwiera się na ostatnio oglądanej stronie. Nową stronę dodasz przyciskiem albo przeciągając kartkę w górę na końcu zakładki.
 5. **Przenieś zeszyt na komputer.** Połącz urządzenia w sieci lokalnej albo wyeksportuj bibliotekę do pliku. Zaznaczenie możesz przekazać agentowi do sprawdzenia i wczytać wynik z Markdown.
 

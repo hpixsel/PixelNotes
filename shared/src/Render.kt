@@ -33,6 +33,15 @@ fun Item.penWidth(force:Float):Float = width * when(nib) {
 }
 
 fun DrawScope.paint(item:Item,measurer:TextMeasurer, image:(String)->ImageBitmap?) {
+    if(item.oriented) {
+        val box=item.localBox()
+        withTransform({
+            translate(box.origin.x,box.origin.y)
+            rotate(box.angle,Offset.Zero)
+            scale(1f,box.handedness,Offset.Zero)
+        }) { paint(box.flat(item),measurer,image) }
+        return
+    }
     val pts=item.pts
     val c=Color(item.color)
     val w=item.width

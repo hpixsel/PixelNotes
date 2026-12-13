@@ -211,6 +211,7 @@ class MainActivity:ComponentActivity(),Platform {
     private val velocity=android.view.VelocityTracker.obtain()
     private var fling:Job?=null
     private var pinched=false
+    private var selectingByTouch=false
 
     @OptIn(ExperimentalComposeUiApi::class)
     override fun pointer(editor:Editor)=Modifier.pointerInteropFilter { event ->
@@ -223,6 +224,13 @@ class MainActivity:ComponentActivity(),Platform {
         fun point(i:Int) = Offset(event.getX(i),event.getY(i))
         if(action==MotionEvent.ACTION_DOWN) { fling?.cancel(); velocity.clear(); pinched=false }
         if(event.pointerCount>1) pinched=true
+        // A second finger changes a selection gesture into a canvas pinch.
+        // Discard the pending preview before handing input to the pen or pan.
+        if(selectingByTouch && (event.pointerCount>1 || isPen || action==MotionEvent.ACTION_CANCEL)) {
+            editor.cancel()
+            selectingByTouch=false
+            resetTouch=true
+        }
         if(!isPen) velocity.addMovement(event)
         if(event.pointerCount>1 || isPen || action==MotionEvent.ACTION_CANCEL) {
             pullStart=null
@@ -255,6 +263,21 @@ class MainActivity:ComponentActivity(),Platform {
                     editor.up()
                     penId=-1
                     resetTouch=true
+                }
+            }
+            selectingByTouch || (action==MotionEvent.ACTION_DOWN && editor.tool==Tool.Select) -> {
+                when(action) {
+                    MotionEvent.ACTION_DOWN -> {
+                        selectingByTouch=true
+                        pullStart=null
+                        editor.down(point(0))
+                    }
+                    MotionEvent.ACTION_MOVE -> editor.move(point(0))
+                    MotionEvent.ACTION_UP -> {
+                        editor.up()
+                        selectingByTouch=false
+                        resetTouch=true
+                    }
                 }
             }
             else -> {

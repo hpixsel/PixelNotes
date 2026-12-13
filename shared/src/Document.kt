@@ -56,6 +56,10 @@ const val CORAL = 0xffff929dL
     fun contains(p:Pt, margin:Float=0f) = p.x in left-margin..right+margin && p.y in top-margin..bottom+margin
     fun hit(p: Pt, r:Float):Boolean {
         if (!contains(p,r)) return false
+        if(oriented) {
+            val box=localBox()
+            return box.flat(this).hit(box.local(p),r)
+        }
         if(tool==Tool.Rect && cornerPercent>0) {
             val radius=cornerRadius
             val dx=max(0f,radius-min(p.x-left,right-p.x))

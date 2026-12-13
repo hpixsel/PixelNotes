@@ -132,24 +132,48 @@ private val tools=mapOf(
                 DropdownMenu(menu,{ menu=false }) {
                     fun pickTab(name:String) { menu=false; dialog=name }
                     DropdownMenuItem({ Text("Papier") },{ pickTab("paper") })
-                    DropdownMenuItem({ Text("Dodaj PDF lub obraz") },{
+                    fun importMedia(onPage:Boolean) {
                         menu=false
                         platform.pick("image") { name,data ->
                             waiting=true
                             scope.launch {
                                 try {
                                     val pdf=name.endsWith(".pdf",true) || data.take(4).toByteArray().decodeToString()=="%PDF"
+                                    require(!onPage || !pdf) { "Aby wstawić PDF, wybierz import na nowe strony." }
                                     val items=withContext(Dispatchers.IO) { platform.pages(data,pdf) }
                                     require(items.isNotEmpty())
-                                    val pages=items.map { Page(listOf(it),Paper.Blank) }
-                                    val candidate=book.copy(pages=book.pages+pages).change()
-                                    withContext(Dispatchers.IO) { library.checkImport(candidate) }
-                                    insert(pages)
+                                    if(onPage) {
+                                        val image=items.single()
+                                        val center=position(viewport/2f)
+                                        val factor=.65f/zoom
+                                        val w=image.right*factor
+                                        val h=image.bottom*factor
+                                        val x=(center.x-w/2).coerceIn(0f,WIDTH-w)
+                                        val y=(center.y-h/2).coerceIn(0f,HEIGHT-h)
+                                        val placed=image.copy(pts=listOf(Pt(x,y),Pt(x+w,y+h)))
+                                        val next=page.copy(items=page.items+placed)
+                                        val candidate=book.copy(pages=book.pages.toMutableList().apply { set(index,next) })
+                                        withContext(Dispatchers.IO) { library.checkImport(candidate) }
+                                        choose(Tool.Select)
+                                        change(next)
+                                        selected=setOf(placed.key)
+                                    } else {
+                                        val pages=items.map { Page(listOf(it),Paper.Blank) }
+                                        val candidate=book.copy(pages=book.pages+pages).change()
+                                        withContext(Dispatchers.IO) { library.checkImport(candidate) }
+                                        insert(pages)
+                                        if(!pdf) {
+                                            choose(Tool.Select)
+                                            selected=setOf(items.first().key)
+                                        }
+                                    }
                                 } catch(ex:Exception) { message("Błąd importu: "+ex.message) }
                                 finally { waiting=false }
                             }
                         }
-                    })
+                    }
+                    DropdownMenuItem({ Text("Wstaw obraz na tej stronie") },{ importMedia(true) })
+                    DropdownMenuItem({ Text("Dodaj PDF lub obraz na nowych stronach") },{ importMedia(false) })
                     DropdownMenuItem({ Text("Eksportuj obraz PNG") },{ menu=false; export(false) })
                     DropdownMenuItem({ Text("Zmień tytuł") },{ pickTab("rename") })
                     DropdownMenuItem({ Text("Jak pisać?") },{ pickTab("help") })
@@ -166,7 +190,7 @@ private val tools=mapOf(
                 if(selection.singleOrNull()?.tool in listOf(Tool.Axes,Tool.Table,Tool.Text)) Btn(Icons.Rounded.Tune,"Edytuj") {
                     dialog=if(selection.single().tool==Tool.Text)"text" else "config"
                 }
-                Btn(Icons.Rounded.Close,"Odznacz") { selected=emptySet() }
+                Btn(Icons.Rounded.Close,"Odznacz") { selected=emptySet(); multiPick=false }
             } else {
                 if(tool==Tool.Pen) PenMenu(e) else Text(tool.title,Modifier.padding(horizontal=10.dp),color=Accent,fontWeight=FontWeight.Bold,fontSize=14.sp)
                 if(tool==Tool.Axes || tool==Tool.Table) Btn(Icons.Rounded.Tune,"Parametry") { dialog="config" }
@@ -188,6 +212,7 @@ private val tools=mapOf(
             // The pull toast sits outside the ink surface so its button gets taps.
             Box(Modifier.weight(1f).fillMaxHeight()) {
             Box(Modifier.matchParentSize().clipToBounds().background(Back).onSizeChanged { resize(it.width.toFloat(),it.height.toFloat()) }.then(platform.pointer(e))) {
+                val transforming by remember(e) { derivedStateOf { preview!=null } }
                 Canvas(Modifier.matchParentSize().graphicsLayer()) {
                     translate(startX,shift.y) { scale(scale*zoom,pivot=Offset.Zero) {
                         for(n in visible) translate(0f,top(n)) { clipRect(0f,0f,WIDTH,HEIGHT) {
@@ -203,18 +228,30 @@ private val tools=mapOf(
                             pdfLayer(pg)
                             pg.items.forEach { i ->
                                 if(!live) paint(i,measurer,::image)
-                                else if(i.key !in removed) {
-                                    val obj=if(i.key in selected)i.moved(delta) else i
-                                    paint(obj,measurer,::image)
-                                    if(i.key in selected) drawRect(Accent,Offset(obj.left-5,obj.top-5),Size(obj.right-obj.left+10,obj.bottom-obj.top+10),style=Stroke(2f,pathEffect=PathEffect.dashPathEffect(floatArrayOf(8f,6f))))
-                                }
+                                else if(i.key !in removed && !(transforming && i.key in selected)) paint(i,measurer,::image)
                             }
                         } }
                     } }
                 }
                 Canvas(Modifier.matchParentSize()) {
                     translate(startX,shift.y) { scale(scale*zoom,pivot=Offset.Zero) {
-                        translate(0f,top(index)) { clipRect(0f,0f,WIDTH,HEIGHT) { draft?.let { paint(it,measurer,::image) } } }
+                        translate(0f,top(index)) { clipRect(0f,0f,WIDTH,HEIGHT) {
+                            draft?.let { paint(it,measurer,::image) }
+                            if(selected.isNotEmpty()) {
+                                val transform=preview
+                                val items=selection
+                                val shown=if(transform==null) items else items.map(transform::apply)
+                                if(transform!=null) shown.forEach { paint(it,measurer,::image) }
+                                shown.bounds()?.let {
+                                    if(multiPick) {
+                                        for(obj in items) drawRect(Accent,Offset(obj.left-3,obj.top-3),
+                                            Size(obj.right-obj.left+6,obj.bottom-obj.top+6),style=Stroke(2f*handleUnit))
+                                    }
+                                    else if(tool==Tool.Select) selectionHandles(it,handleUnit,canStretch)
+                                    else drawRect(Accent,Offset(it.left,it.top),Size(it.width,it.height),style=Stroke(2f))
+                                }
+                            }
+                        } }
                     } }
                 }
                 if(wanted.any { it !in pdfs }) {
@@ -283,7 +320,11 @@ private val tools=mapOf(
             modal("Tekst",close,"Zapisz",text.isNotBlank(),{
                 val pt=old?.pts?.first() ?: textStart
                 val h=old?.width ?: textSize
-                val entry=Item(Tool.Text,listOf(pt,pt+Pt(h*.57f*text.length,h*1.35f)),old?.color ?: ink,h,text)
+                val local=old?.takeIf { it.oriented }?.localBox()
+                val size=Pt(h*.57f*text.length,h*1.35f)
+                val pts=if(local!=null) listOf(Pt(0f,0f),Pt(size.x,0f),size,Pt(0f,size.y)).map(local::world)
+                    else listOf(pt,pt+size)
+                val entry=Item(Tool.Text,pts,old?.color ?: ink,h,text,key=old?.key ?: id())
                 if(old==null) change(page.copy(items=page.items+entry)) else editSelected { entry }
                 close()
             }) { Field(text,"Treść") { text=it.take(500) } }
@@ -294,6 +335,7 @@ private val tools=mapOf(
             Text("Na tablecie pisz rysikiem, palcami przesuwaj i powiększaj. Narzędzie dłoni przesuwa stronę myszą.")
             Text("Wybierz XY lub tabelę i przeciągnij po kartce. Ponowne dotknięcie narzędzia otwiera ustawienia. Siatka w górnym pasku przyciąga do podziałki.")
             Text("Wielokąt tworzysz kolejnymi dotknięciami. Zamknij go przyciskiem ✓. Zaznaczenie działa przez kliknięcie lub obrys prostokątny. Przeciągnij zaznaczone obiekty, aby je przesunąć.")
+            Text("W trybie Zaznacz przeciągnij środek ramki, narożnik lub okrągły uchwyt, aby przesunąć, skalować lub obrócić elementy. Dwa palce przesuwają i powiększają kartkę. Więcej opcji znajdziesz w menu Przekształć.")
         }
         "ai" -> modal("Powtórka z agentem",close) {
             Text(if(selected.isEmpty()) "Eksport obejmie całą stronę i wszystkie jej obiekty, również poza widocznym obszarem." else "Eksport obejmie zaznaczone obiekty w całości, również części poza kartką.")

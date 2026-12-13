@@ -1,0 +1,141 @@
+package pixel
+
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import kotlin.math.*
+
+// Box tools normally store two opposite points. After rotating or reflecting,
+// store four corners in local TL, TR, BR, BL order. The original bitmap, text
+// and table/axis parameters remain untouched.
+val Item.boxTool get()=when(tool) {
+    Tool.Image,Tool.Text,Tool.Rect,Tool.Ellipse,Tool.Axes,Tool.Table -> true
+    else -> false
+}
+val Item.oriented get()=boxTool && pts.size==4
+fun Item.corners()=if(oriented) pts else listOf(Pt(left,top),Pt(right,top),Pt(right,bottom),Pt(left,bottom))
+
+data class LocalBox(val origin:Pt,val x:Pt,val y:Pt,val w:Float,val h:Float) {
+    fun local(p:Pt):Pt {
+        val d=p-origin
+        return Pt(d.x*x.x+d.y*x.y,d.x*y.x+d.y*y.y,p.force)
+    }
+    fun world(p:Pt)=Pt(origin.x+p.x*x.x+p.y*y.x,origin.y+p.x*x.y+p.y*y.y,p.force)
+    val angle get()=atan2(x.y,x.x)*180f/PI.toFloat()
+    val handedness get()=if(x.x*y.y-x.y*y.x<0f)-1f else 1f
+    fun flat(item:Item)=item.copy(pts=listOf(Pt(0f,0f),Pt(w,h)))
+}
+fun Item.localBox():LocalBox {
+    val a=pts[0]
+    val w=a.distance(pts[1]).coerceAtLeast(.001f)
+    val h=a.distance(pts[3]).coerceAtLeast(.001f)
+    val u=pts[1]-a
+    val v=pts[3]-a
+    return LocalBox(a,Pt(u.x/w,u.y/w),Pt(v.x/h,v.y/h),w,h)
+}
+
+data class SelectionFrame(val left:Float,val top:Float,val right:Float,val bottom:Float) {
+    val center get()=Pt((left+right)/2,(top+bottom)/2)
+    val width get()=right-left
+    val height get()=bottom-top
+    fun contains(p:Pt)=p.x in left..right && p.y in top..bottom
+    fun expand(d:Float)=SelectionFrame(left-d,top-d,right+d,bottom+d)
+    fun at(x:Int,y:Int)=Pt(center.x+x*width/2,center.y+y*height/2)
+    fun handleFrame(unit:Float):SelectionFrame {
+        val margin=10f*unit
+        val w=max(30f*unit,width/2+margin)
+        val h=max(30f*unit,height/2+margin)
+        return SelectionFrame((center.x-w).coerceAtLeast(margin),(center.y-h).coerceAtLeast(margin),
+            (center.x+w).coerceAtMost(WIDTH-margin),(center.y+h).coerceAtMost(HEIGHT-margin))
+    }
+}
+fun List<Item>.bounds():SelectionFrame? {
+    if(isEmpty()) return null
+    return SelectionFrame(minOf { it.left },minOf { it.top },maxOf { it.right },maxOf { it.bottom })
+}
+
+enum class Grip(val x:Int,val y:Int) {
+    NW(-1,-1),NE(1,-1),SE(1,1),SW(-1,1),Rotate(0,0),
+    Left(-1,0),Right(1,0),Top(0,-1),Bottom(0,1),Move(0,0)
+}
+fun SelectionFrame.handles(unit:Float,stretch:Boolean):Map<Grip,Pt> {
+    val f=handleFrame(unit)
+    return buildMap {
+        for(g in Grip.entries) when(g) {
+            Grip.Rotate -> {
+                val y=when {
+                    f.top>54*unit -> f.top-38*unit
+                    f.bottom<HEIGHT-54*unit -> f.bottom+38*unit
+                    else -> f.top+42*unit
+                }
+                put(g,Pt(f.center.x,y))
+            }
+            Grip.Move -> Unit
+            else -> if(g.x*g.y!=0 || stretch && (if(g.x==0)f.width else f.height)>90*unit)
+                put(g,f.at(g.x,g.y))
+        }
+    }
+}
+
+data class ObjectTransform(val pivot:Pt=Pt(0f,0f),val dx:Float=0f,val dy:Float=0f,
+                           val sx:Float=1f,val sy:Float=1f,val degrees:Float=0f) {
+    private val c=cos(degrees*PI/180).toFloat()
+    private val s=sin(degrees*PI/180).toFloat()
+    fun map(p:Pt):Pt {
+        val x=(p.x-pivot.x)*sx
+        val y=(p.y-pivot.y)*sy
+        return Pt(pivot.x+dx+c*x-s*y,pivot.y+dy+s*x+c*y,p.force)
+    }
+    fun apply(item:Item):Item {
+        val outline=item.boxTool && (degrees!=0f || sx<0 || sy<0)
+        val points=if(outline)item.corners() else item.pts
+        val width=if(item.tool==Tool.Image || abs(sx)!=abs(sy))item.width else (item.width*abs(sx)).coerceIn(.1f,100f)
+        return item.copy(pts=points.map(::map),width=width)
+    }
+}
+
+class ObjectGesture(val frame:SelectionFrame,val grip:Grip,val start:Pt,val unit:Float) {
+    fun transform(p:Pt):ObjectTransform {
+        val d=p-start
+        if(grip==Grip.Move) return ObjectTransform(dx=d.x,dy=d.y)
+        if(grip==Grip.Rotate) {
+            val center=frame.center
+            fun angle(v:Pt)=atan2(v.y-center.y,v.x-center.x)
+            val degrees=(angle(p)-angle(start))*180f/PI.toFloat()
+            val nearest=round(degrees/15)*15
+            return ObjectTransform(center,degrees=if(abs(degrees-nearest)<2)nearest else degrees)
+        }
+        val pivot=frame.at(-grip.x,-grip.y)
+        val box=frame.handleFrame(unit)
+        val w=max(box.width,1f)
+        val h=max(box.height,1f)
+        val x=grip.x*d.x
+        val y=grip.y*d.y
+        val scale=(1+(x*w+y*h)/(w*w+h*h)).coerceIn(.05f,20f)
+        return if(grip.x*grip.y!=0) ObjectTransform(pivot,sx=scale,sy=scale)
+        else ObjectTransform(pivot,sx=(1+x/w).coerceIn(.05f,20f),sy=(1+y/h).coerceIn(.05f,20f))
+    }
+}
+
+fun DrawScope.selectionHandles(frame:SelectionFrame,unit:Float,stretch:Boolean) {
+    val f=frame.handleFrame(unit)
+    val handles=frame.handles(unit,stretch)
+    val knob=handles.getValue(Grip.Rotate).offset()
+    drawRect(Accent,Offset(f.left,f.top),Size(f.width,f.height),
+        style=Stroke(1.7f*unit,pathEffect=PathEffect.dashPathEffect(floatArrayOf(7f*unit,4f*unit))))
+    drawLine(Accent,Offset(knob.x,if(knob.y>f.bottom)f.bottom else f.top),knob,1.8f*unit)
+    for((g,p) in handles) {
+        val r=(if(g==Grip.Rotate)13f else 7.5f)*unit
+        drawCircle(Back,r+1.6f*unit,p.offset())
+        drawCircle(Accent,r,p.offset())
+        if(g!=Grip.Rotate) drawCircle(Panel,r*.55f,p.offset())
+    }
+    val r=6f*unit
+    drawArc(Back,-75f,285f,false,knob-Offset(r,r),Size(2*r,2*r),style=Stroke(2*unit))
+    val end=knob+Offset(-.87f*r,-.5f*r)
+    drawLine(Back,end,end+Offset(-1f,5f)*unit,2*unit)
+    drawLine(Back,end,end+Offset(4f,2f)*unit,2*unit)
+}

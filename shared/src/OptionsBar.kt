@@ -186,6 +186,35 @@ private fun number(v:Float)=v.toString().removeSuffix(".0")
 
 @Composable private fun SelectionOptions(e:Editor) = with(e) {
     val picked=selection
+    if(tool==Tool.Select) {
+        Chip(if(multiPick)"Gotowe" else "Wiele",multiPick) { multiPick=!multiPick }
+        if(multiPick) {
+            Text("Stuknij, aby dodać lub odjąć",Modifier.padding(start=8.dp),color=Faint,fontSize=13.sp)
+            return@with
+        }
+    }
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        TextButton({ menu=true }) {
+            Icon(Icons.Rounded.Transform,null,Modifier.size(19.dp))
+            Text(" Przekształć")
+            Icon(Icons.Rounded.ExpandMore,null,Modifier.size(16.dp))
+        }
+        DropdownMenu(menu,{ menu=false },Modifier.background(Panel)) {
+            val center=picked.bounds()?.center ?: Pt(0f,0f)
+            fun apply(t:ObjectTransform) { applyTransform(t); menu=false }
+            DropdownMenuItem({ Text("Obróć w lewo o 90°") },{ apply(ObjectTransform(center,degrees=-90f)) })
+            DropdownMenuItem({ Text("Obróć w prawo o 90°") },{ apply(ObjectTransform(center,degrees=90f)) })
+            DropdownMenuItem({ Text("Odbij w poziomie") },{ apply(ObjectTransform(center,sx=-1f)) })
+            DropdownMenuItem({ Text("Odbij w pionie") },{ apply(ObjectTransform(center,sy=-1f)) })
+            HorizontalDivider()
+            DropdownMenuItem({ Text("Wyśrodkuj na stronie") },{
+                apply(ObjectTransform(center,dx=WIDTH/2-center.x,dy=HEIGHT/2-center.y))
+            })
+            DropdownMenuItem({ Text("Zmniejsz do 75%") },{ apply(ObjectTransform(center,sx=.75f,sy=.75f)) })
+            DropdownMenuItem({ Text("Powiększ do 125%") },{ apply(ObjectTransform(center,sx=1.25f,sy=1.25f)) })
+        }
+    }
     picked.firstOrNull { it.tool==Tool.Rect }?.let { rect ->
         CornerPicker(rect.cornerPercent) { v -> styleSelected { it.withCorners(v) } }
     }
@@ -223,7 +252,9 @@ private fun number(v:Float)=v.toString().removeSuffix(".0")
             }
         }
         Tool.Select -> {
+            Chip("Wiele",multiPick) { multiPick=!multiPick }
             Chip("Cała strona") { selected=page.items.map { it.key }.toSet() }
+            Chip("Obrazy") { selected=page.items.filter { it.tool==Tool.Image }.map { it.key }.toSet() }
             Chip("Pismo") { selected=page.items.filter { it.tool==Tool.Pen }.map { it.key }.toSet() }
             Chip("Zakreślenia") { selected=page.items.filter { it.tool==Tool.Marker }.map { it.key }.toSet() }
         }

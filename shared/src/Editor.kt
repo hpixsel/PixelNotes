@@ -135,9 +135,35 @@ class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage
     var viewport by mutableStateOf(Offset.Zero)
     var draft by mutableStateOf<Item?>(null)
     var selected by mutableStateOf(emptySet<String>())
+    var multiPick by mutableStateOf(false)
     var removed by mutableStateOf(emptySet<String>())
-    var delta by mutableStateOf(Pt(0f,0f))
-    private var moving=false
+    private var gesture:ObjectGesture?=null
+    var preview by mutableStateOf<ObjectTransform?>(null)
+        private set
+    val handleUnit get()=1f/zoom
+    val canStretch get()=selection.singleOrNull()?.let {
+        it.boxTool && it.tool!=Tool.Text && (!it.oriented || abs(it.localBox().x.x*it.localBox().x.y)<.0001f)
+    }==true
+    private fun beginGesture(p:Pt):Boolean {
+        val bounds=selection.bounds() ?: return false
+        val grip=bounds.handles(handleUnit,canStretch).entries
+            .minByOrNull { it.value.distance(p) }?.takeIf { it.value.distance(p)<=18f*handleUnit }?.key
+            ?: if(bounds.expand(8f*handleUnit).contains(p)) Grip.Move else return false
+        gesture=ObjectGesture(bounds,grip,p,handleUnit)
+        return true
+    }
+    fun applyTransform(transform:ObjectTransform) {
+        val items=selection.map(transform::apply)
+        val frame=items.bounds() ?: return
+        if(items.any { it.pts.any { p -> abs(p.x)>99000f || abs(p.y)>99000f } }) return
+        // Keep the frame reachable even if the pointer leaves the canvas.
+        fun correction(start:Float,end:Float,limit:Float):Float =
+            if(end-start<=limit) max(-start,0f)+min(limit-end,0f)
+            else (limit/2-(start+end)/2)
+        val shift=Pt(correction(frame.left,frame.right,WIDTH),correction(frame.top,frame.bottom,HEIGHT))
+        val changed=items.associateBy { it.key }
+        styleSelected { changed.getValue(it.key).moved(shift) }
+    }
     private var anchor=Pt(0f,0f)
     private var actual=Tool.Pen
     private val undos=HashMap<String,androidx.compose.runtime.snapshots.SnapshotStateList<Page>>()
@@ -183,7 +209,7 @@ class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage
         update(book.copy(pages=book.pages.toMutableList().apply { addAll(index+1,pages.map { it.copy(section=page.section) }) }))
         go(index+1)
     }
-    fun choose(t:Tool) { cancel(); selected=emptySet(); tool=t }
+    fun choose(t:Tool) { cancel(); selected=emptySet(); multiPick=false; tool=t }
     fun styleSelected(transform:(Item)->Item) {
         if(selected.isNotEmpty()) change(page.copy(items=page.items.map { if(it.key in selected) transform(it) else it }))
     }
@@ -207,7 +233,7 @@ class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage
         val next=shift+pan+(d-shift)*(1f-zoom/oldZoom)
         val maxX=max(0f,(WIDTH*scale*zoom-viewport.x)/2)
         shift=Offset(next.x.coerceIn(-maxX,maxX),clampY(next.y))
-        if(draft==null) select(at(viewport.y/2))
+        if(draft==null && gesture==null) select(at(viewport.y/2))
     }
     val startX get()=(viewport.x-WIDTH*scale*zoom)/2+shift.x
     fun position(o:Offset,pressure:Float=1f):Pt {
@@ -216,9 +242,14 @@ class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage
         val axes=page.items.lastOrNull { it.tool==Tool.Axes && it.contains(p,8f) && it.right>it.left && it.bottom>it.top }
         fun grid(v:Float,base:Float,step:Float)=base+round((v-base)/step)*step
         if(axes!=null) with(axes.config) {
-            val x=(axes.right-axes.left)/(xmax-xmin)
-            val y=(axes.bottom-axes.top)/(ymax-ymin)
-            return Pt(grid(p.x,axes.left-xmin*x,x*dx),grid(p.y,axes.bottom+ymin*y,y*dy))
+            val box=if(axes.oriented) axes.localBox() else null
+            val flat=box?.flat(axes) ?: axes
+            val local=box?.local(p) ?: p
+            if(!flat.contains(local,8f)) return p
+            val x=(flat.right-flat.left)/(xmax-xmin)
+            val y=(flat.bottom-flat.top)/(ymax-ymin)
+            val snapped=Pt(grid(local.x,flat.left-xmin*x,x*dx),grid(local.y,flat.bottom+ymin*y,y*dy))
+            return box?.world(snapped) ?: snapped
         }
         return Pt(grid(p.x,20f,24f),grid(p.y,20f,24f))
     }
@@ -261,9 +292,8 @@ class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage
                 else draft=Item(actual,points+p,ink,shapeWidth,fill=fill)
             }
             Tool.Select -> {
-                moving=selection.any { it.contains(p,10f) }
-                if(!moving) {
-                    selected=emptySet()
+                if(multiPick || !beginGesture(p)) {
+                    if(!multiPick) selected=emptySet()
                     draft=Item(actual,listOf(p,p),MINT,2f)
                 }
             }
@@ -281,7 +311,10 @@ class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage
     private var lastPan=Offset.Zero
     fun move(o:Offset,pressure:Float=1f) {
         val p=position(o,pressure)
-        if(moving) { delta=p-anchor; return }
+        gesture?.let {
+            preview=if(p.distance(it.start)>2f*it.unit) it.transform(p) else null
+            return
+        }
         when(actual) {
             Tool.Pan -> { if(lastPan!=Offset.Zero) transform(o,o-lastPan,1f); lastPan=o }
             Tool.Erase -> erase(p)
@@ -303,9 +336,8 @@ class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage
         }
     }
     fun up() {
-        if(moving) {
-            val keys=selected
-            change(page.copy(items=page.items.map { if(it.key in keys) it.moved(delta) else it }))
+        if(gesture!=null) {
+            preview?.let(::applyTransform)
         } else if(removed.isNotEmpty()) change(page.copy(items=page.items.filterNot { it.key in removed }))
         else draft?.let { d ->
             when(d.tool) {
@@ -317,7 +349,9 @@ class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage
                     val hits=if(d.pts.first().distance(d.pts.last())<8f)
                         listOfNotNull(page.items.lastOrNull { it.hit(anchor,10f) })
                     else page.items.filter { it.pts.all { p -> d.contains(p) } }
-                    selected=hits.map { it.key }.toSet()
+                    val keys=hits.map { it.key }.toSet()
+                    selected=if(!multiPick) keys else if(keys.size==1 && keys.first() in selected)
+                        selected-keys else selected+keys
                 }
                 else -> if(d.tool==Tool.Pen || d.tool==Tool.Marker || d.pts.first().distance(d.pts.last())>3f)
                     {
@@ -332,5 +366,5 @@ class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage
         draft?.takeIf { it.tool==Tool.Polygon && it.pts.size>=3 }?.let { change(page.copy(items=page.items+it)) }
         cancel()
     }
-    fun cancel() { draft=null; moving=false; lastPan=Offset.Zero; delta=Pt(0f,0f); removed=emptySet() }
+    fun cancel() { draft=null; gesture=null; preview=null; lastPan=Offset.Zero; removed=emptySet() }
 }
