@@ -1,0 +1,12 @@
+PLAN.md
+.gradle/
+.idea/
+.kotlin/
+build/
+local.properties
+*.jks
+*.keystore
+*.pixelnotes
+*.log
+*.hprof
+__pycache__/

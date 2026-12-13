@@ -1,0 +1,90 @@
+package pixel
+
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.input.pointer.*
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.*
+import org.apache.pdfbox.Loader
+import org.apache.pdfbox.rendering.PDFRenderer
+import java.awt.Desktop
+import java.awt.image.BufferedImage
+import java.io.*
+import java.net.URI
+import java.util.Properties
+import javax.imageio.ImageIO
+import javax.swing.*
+import javax.swing.filechooser.FileNameExtensionFilter
+
+class Computer:Platform {
+    override val version=Properties().apply {
+        Computer::class.java.getResourceAsStream("/gradle.properties")!!.use { load(it) }
+    }.getProperty("versionName")
+    override val ext=if(System.getProperty("os.name").startsWith("Windows"))"msi" else "deb"
+    override fun openUrl(url:String) {
+        runCatching { Desktop.getDesktop().browse(URI(url)) }.onFailure {
+            if(ext=="deb") runCatching { ProcessBuilder("xdg-open",url).start() }.onFailure { JOptionPane.showMessageDialog(null,url) }
+            else JOptionPane.showMessageDialog(null,url)
+        }
+    }
+    override fun save(name:String,data:ByteArray) {
+        val picker=JFileChooser().apply { selectedFile=File(name) }
+        if(picker.showSaveDialog(null)==JFileChooser.APPROVE_OPTION) {
+            val file=picker.selectedFile
+            if(file.exists() && JOptionPane.showConfirmDialog(null,"Zastąpić plik?",name,JOptionPane.YES_NO_OPTION)!=0) return
+            runCatching { file.writeBytes(data) }.onFailure { JOptionPane.showMessageDialog(null,it.message) }
+        }
+    }
+    override fun pick(accept:String,callback:(String,ByteArray)->Unit) {
+        val picker=JFileChooser()
+        picker.fileFilter=if(accept=="image") FileNameExtensionFilter("PDF, PNG, JPG","pdf","png","jpg","jpeg") else FileNameExtensionFilter(accept,accept)
+        if(picker.showOpenDialog(null)==JFileChooser.APPROVE_OPTION) {
+            val f=picker.selectedFile
+            runCatching { require(f.length()<=LIMIT); callback(f.name,f.readBytes()) }.onFailure { JOptionPane.showMessageDialog(null,it.message) }
+        }
+    }
+    override fun bitmap(data:ByteArray)=org.jetbrains.skia.Image.makeFromEncoded(data).toComposeImageBitmap()
+    override fun png(bitmap:ImageBitmap)=org.jetbrains.skia.Image.makeFromBitmap(bitmap.asSkiaBitmap()).encodeToData()!!.bytes
+    override fun pages(data:ByteArray,pdf:Boolean):List<Item> {
+        var total=0
+        fun item(img:BufferedImage):Item {
+            val bytes=ByteArrayOutputStream().use { out -> check(ImageIO.write(img,if(pdf)"jpg" else "png",out)); out.toByteArray() }
+            total+=bytes.size
+            require(total<30*1024*1024) { "Za duży dokument" }
+            return imageItem(bytes,img.width.toFloat()/img.height)
+        }
+        if(!pdf) return listOf(item(ImageIO.read(data.inputStream()) ?: error("Nieznany format")))
+        return Loader.loadPDF(data).use { doc ->
+            require(doc.numberOfPages<=80) { "Maksymalnie 80 stron" }
+            val renderer=PDFRenderer(doc)
+            List(doc.numberOfPages) { i ->
+                val box=doc.getPage(i).cropBox
+                item(renderer.renderImage(i,minOf(1500f/box.width,2121f/box.height)))
+            }
+        }
+    }
+    override fun pointer(editor:Editor)=Modifier.pointerInput(editor) {
+        awaitPointerEventScope {
+            var down=false
+            while(true) {
+                val event=awaitPointerEvent()
+                val p=event.changes.first()
+                when(event.type) {
+                    PointerEventType.Press -> { down=true; editor.down(p.position,erase=event.buttons.isSecondaryPressed) }
+                    PointerEventType.Move -> if(down) editor.move(p.position)
+                    PointerEventType.Release -> { if(down) editor.up(); down=false }
+                    PointerEventType.Scroll -> editor.transform(p.position,androidx.compose.ui.geometry.Offset.Zero,if(p.scrollDelta.y<0) 1.12f else .89f)
+                }
+                p.consume()
+            }
+        }
+    }
+}
+fun main()=application {
+    val store=remember { Store(File(System.getProperty("user.home"),".pixelnotes")) }
+    val platform=remember { Computer() }
+    Window(onCloseRequest={ exitApplication() },state=rememberWindowState(width=1180.dp,height=860.dp),title="PixelNotes") {
+        App(platform,store)
+    }
+}

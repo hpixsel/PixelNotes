@@ -1,0 +1,86 @@
+package pixel
+
+import androidx.compose.ui.geometry.Offset
+import java.net.ServerSocket
+import java.nio.file.Files
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
+import kotlin.test.*
+
+class PixelTests {
+    @Test fun sampleRoundTrip() {
+        assertEquals(samples(),decode(samples().bytes()))
+        assertEquals(3,merge(samples(),samples()).books.size)
+    }
+    @Test fun rejectsBrokenInput() {
+        assertFails { decode(Library(format=2).bytes()) }
+        assertFails { decode(Library(listOf(Book("Bad",pages=emptyList()))).bytes()) }
+        assertFalse(Config(dx=0).valid())
+        assertFalse(Config(ymin=1).valid())
+        assertFalse(Config(xmax=1000).valid())
+    }
+    @Test fun storageRecovery() {
+        val dir=Files.createTempDirectory("pixel-test").toFile()
+        try {
+            val store=Store(dir)
+            val a=samples()
+            store.write(a)
+            store.write(Library())
+            assertEquals(Library(),store.read())
+            dir.resolve("library.json").writeText("broken")
+            assertEquals(a,store.read())
+            store.write(a)
+            assertEquals(a,store.read())
+        } finally { dir.deleteRecursively() }
+    }
+    @Test fun revisionMerge() {
+        val book=Book("A")
+        fun one(b:Book)=Library(listOf(b))
+        val x=book.copy(title="B").change()
+        val y=book.copy(title="C").change()
+        assertEquals(one(x),merge(one(book),one(x)))
+        assertEquals(one(x),merge(one(x),one(book)))
+        val both=merge(one(x),one(y))
+        assertEquals(2,both.books.size)
+        assertEquals(both,merge(one(y),one(x)))
+        assertEquals(both,merge(both,one(y)))
+        assertEquals(both,merge(both,both))
+        assertTrue(merge(one(x),one(book.copy(deleted=true).change())).books.any { !it.deleted && it.title.startsWith("B") })
+    }
+    @Test fun inkUndoAndShapes() {
+        val editor=Editor(Computer(),Book("Scratch")) {}
+        with(editor) {
+            viewport=Offset(WIDTH,HEIGHT)
+            down(Offset(10f,20f)); move(Offset(30f,40f)); up()
+            assertEquals(2,page.items.single().pts.size)
+            choose(Tool.Erase); down(Offset(20f,30f)); up()
+            assertTrue(page.items.isEmpty())
+            history(true); assertEquals(1,page.items.size)
+            history(false); assertTrue(page.items.isEmpty())
+            choose(Tool.Axes); axes=Config(0,8,0,8); down(Offset(100f,100f)); move(Offset(900f,900f)); up()
+            choose(Tool.Line); snap=true; down(Offset(298f,503f)); move(Offset(503f,898f)); up()
+            assertEquals(listOf(Pt(300f,500f),Pt(500f,900f)),page.items.last().pts)
+            choose(Tool.Select); down(Offset(100f,100f)); move(Offset(950f,950f)); up()
+            duplicate(); assertEquals(4,page.items.distinctBy { it.key }.size)
+            insert(listOf(Page())); assertFalse(canUndo)
+        }
+    }
+    @Test fun updates() {
+        assertTrue(newer("v0.10.0","0.9.9"))
+        assertFalse(newer("v0.1.0","0.1.0"))
+        assertFalse(newer("v0.2.0","1.0.0"))
+        assertFails { newer("v1.0.0-rc","0.1.0") }
+    }
+    private fun exchange(wrongCode:Boolean) {
+        val port=ServerSocket(0).use { it.localPort }
+        val code=pairingCode()
+        val host=CompletableFuture.supplyAsync { hostOnce(Library(listOf(Book("A"))),code,port) }
+        Thread.sleep(250)
+        val client=runCatching { joinOnce(Library(listOf(Book("B"))),"127.0.0.1",if(wrongCode)pairingCode() else code,port) }
+        val server=runCatching { host.get(5,TimeUnit.SECONDS) }
+        if(wrongCode) { assertTrue(client.isFailure); assertTrue(server.isFailure) }
+        else { assertEquals(server.getOrThrow(),client.getOrThrow()); assertEquals(2,client.getOrThrow().books.size) }
+    }
+    @Test fun encryptedLan()=exchange(false)
+    @Test fun wrongKey()=exchange(true)
+}
