@@ -255,7 +255,7 @@ class MainActivity:ComponentActivity(),Platform {
                 val pos=point(0)
                 val density=resources.displayMetrics.density
                 if(action==MotionEvent.ACTION_DOWN) {
-                    pullStart=pos.takeIf { editor.atBottom && editor.index==editor.book.pages.lastIndex &&
+                    pullStart=pos.takeIf { editor.atBottom && editor.index==editor.inSection.last() &&
                         editor.draft==null && (editor.zoom==1f || pos.y>editor.viewport.y*.58f) }
                 }
                 val from=pullStart

@@ -156,7 +156,9 @@ private val tools=mapOf(
                     }
                 }
             }
-            Box(Modifier.weight(1f).fillMaxHeight().clipToBounds().background(Back).onSizeChanged {
+            // The pull toast sits outside the ink surface so its button gets taps.
+            Box(Modifier.weight(1f).fillMaxHeight()) {
+            Box(Modifier.matchParentSize().clipToBounds().background(Back).onSizeChanged {
                 viewport=Offset(it.width.toFloat(),it.height.toFloat())
                 scale=kotlin.math.min(it.width/WIDTH,it.height/HEIGHT).coerceAtLeast(.01f)
             }.then(platform.pointer(e))) {
@@ -184,7 +186,8 @@ private val tools=mapOf(
                     if(loadError) Text("Nie można odczytać PDF",Modifier.align(Alignment.TopCenter).background(Panel).padding(10.dp),color=Color(CORAL))
                     else LinearProgressIndicator(Modifier.fillMaxWidth().align(Alignment.TopCenter))
                 }
-                PullIndicator(e,Modifier.align(Alignment.BottomCenter))
+            }
+            PullIndicator(e,Modifier.align(Alignment.BottomCenter))
             }
         }
         Row(Modifier.fillMaxWidth().height(52.dp).background(Panel).padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically) {
@@ -213,6 +216,10 @@ private val tools=mapOf(
         "config" -> ConfigDialog(e,close)
         "pages" -> modal("Strony",close) {
             inSection.forEachIndexed { n,i -> TextButton({ go(i); close() }) { Text("Strona ${n+1}   ·   ${book.pages[i].items.size} el.") } }
+            if(inSection.size>1) TextButton({ dialog="deletePage" }) { Text("Usuń bieżącą stronę",color=Color(CORAL)) }
+        }
+        "deletePage" -> modal("Usunąć stronę ${inSection.indexOf(index)+1}?",close,"Usuń",true,{ deletePage(); close() }) {
+            Text("Strona zawiera elementy: ${page.items.size}. Tego nie można cofnąć.")
         }
         "newSection","section" -> {
             val adding=dialog=="newSection"

@@ -90,6 +90,8 @@ class PixelTests {
             openSection("C"); assertEquals(1,index); step(1); assertEquals(1,index)
             addSection("Lab"); assertEquals(listOf(4),inSection)
             renameSection("Laboratorium"); assertEquals(listOf("W","C","Laboratorium"),sections)
+            go(3); deletePage(); assertEquals(2,index); assertEquals(4,book.pages.size)
+            go(0); deletePage(); assertEquals(1,index); assertEquals("W",page.section)
         }
     }
     @Test fun updates() {

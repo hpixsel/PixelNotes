@@ -47,6 +47,16 @@ class Editor(val platform:Platform, initial:Book, val saveBook:(Book)->Unit) {
         update(book.copy(pages=book.pages+Page(paper=page.paper,section=name)))
         go(book.pages.lastIndex)
     }
+    fun deletePage() {
+        val own=inSection
+        if(own.size<2) return
+        val gone=index
+        val target=own.getOrNull(own.indexOf(gone)-1) ?: own[1]
+        update(book.copy(pages=book.pages.filterIndexed { i,_ -> i!=gone }))
+        val next=if(target>gone) target-1 else target
+        index=next
+        go(next)
+    }
     fun renameSection(name:String) {
         val old=page.section
         update(book.copy(pages=book.pages.map { if(it.section==old) it.copy(section=name) else it }))
