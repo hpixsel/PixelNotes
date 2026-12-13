@@ -1,7 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET"/>
     <application android:allowBackup="false" android:label="PixelNotes" android:icon="@drawable/icon"
-        android:theme="@android:style/Theme.Material.NoActionBar" android:hardwareAccelerated="true">
+        android:theme="@android:style/Theme.Material.NoActionBar" android:hardwareAccelerated="true" android:largeHeap="true">
         <activity android:name=".MainActivity" android:exported="true" android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden" android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>

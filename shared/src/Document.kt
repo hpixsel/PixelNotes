@@ -37,9 +37,16 @@ const val CORAL = 0xffff929dL
         dx in 1..10000 && dy in 1..10000 && xmax>xmin && ymax>ymin &&
         xmax-xmin <= 60*dx && ymax-ymin <= 60*dy
 }
+@Serializable enum class Nib(val title:String,val detail:String) {
+    Pressure("Pióro","Nacisk zmienia grubość"),
+    Mono("Cienkopis","Stała szerokość linii"),
+    Pencil("Ołówek","Ziarnisty ślad, mocniejszy przy nacisku"),
+    Brush("Pędzel","Wyraźny kontrast grubości")
+}
 @Serializable data class Item(
     val tool:Tool, val pts:List<Pt>, val color:Long=WHITE, val width:Float=3f,
-    val text:String="", val config:Config=Config(), val key:String=id(), val fill:Boolean=false
+    val text:String="", val config:Config=Config(), val key:String=id(), val fill:Boolean=false,
+    val nib:Nib=Nib.Pressure
 ) {
     val left get()=pts.minOf { it.x }
     val right get()=pts.maxOf { it.x }
@@ -61,31 +68,35 @@ const val CORAL = 0xffff929dL
     }
 }
 @Serializable enum class Paper(val label:String) { Dots("Kropki"), Grid("Kratka"), Lines("Linie"), Blank("Gładki") }
-@Serializable data class Page(val items:List<Item> = emptyList(), val paper:Paper=Paper.Dots, val key:String=id())
+@Serializable data class Page(val items:List<Item> = emptyList(), val paper:Paper=Paper.Dots, val key:String=id(),
+    val pdf:String?=null, val pdfIndex:Int=0, val section:String="")
 @Serializable data class Book(
     val title:String, val subject:String="", val pages:List<Page> = listOf(Page()),
     val key:String=id(), val revision:String=id(), val history:List<String> = emptyList(),
-    val edited:Long=System.currentTimeMillis(), val deleted:Boolean=false, val review:String=""
+    // Always written: a time-based default would be dropped when saved in the same millisecond.
+    @OptIn(ExperimentalSerializationApi::class) @EncodeDefault val edited:Long=System.currentTimeMillis(), val deleted:Boolean=false, val review:String=""
 ) {
     fun change()=copy(revision=id(),history=history+revision,edited=System.currentTimeMillis())
 }
 @Serializable data class Library(val books:List<Book> = emptyList(), val format:Int=1)
 
-const val LIMIT = 80*1024*1024
+const val LIMIT = 160*1024*1024
+fun Book.check() {
+    require(pages.isNotEmpty() && pages.distinctBy { it.key }.size==pages.size)
+    pages.forEach { page ->
+        require(page.pdf==null || (page.pdf.matches(Regex("[0-9a-f]{64}")) && page.pdfIndex in 0..9999))
+        require(page.items.distinctBy { it.key }.size==page.items.size)
+        page.items.forEach {
+            require(it.config.valid() && it.pts.isNotEmpty() && it.width in .1f..100f)
+            require(it.pts.all { p -> abs(p.x)<100000 && abs(p.y)<100000 && p.force in 0f..5f })
+        }
+    }
+}
 fun decode(bytes:ByteArray):Library {
     require(bytes.size<=LIMIT)
     val db=Json.decodeFromString<Library>(bytes.decodeToString())
     require(db.format==1 && db.books.distinctBy { it.key }.size==db.books.size)
-    db.books.forEach { b ->
-        require(b.pages.isNotEmpty() && b.pages.distinctBy { it.key }.size==b.pages.size)
-        b.pages.forEach { page ->
-            require(page.items.distinctBy { it.key }.size==page.items.size)
-            page.items.forEach {
-                require(it.config.valid() && it.pts.isNotEmpty() && it.width in .1f..100f)
-                require(it.pts.all { p -> abs(p.x)<100000 && abs(p.y)<100000 && p.force in 0f..5f })
-            }
-        }
-    }
+    db.books.forEach { it.check() }
     return db
 }
 fun Library.bytes()=Json.encodeToString(this).encodeToByteArray()
@@ -123,28 +134,60 @@ fun merge(a:Library,b:Library):Library {
     }
     return Library(map.values.sortedBy { it.key })
 }
+// One file per notebook, so a stroke rewrites only its own notebook. Each file keeps its previous version.
 class Store(val dir:File) {
-    private val file=File(dir,"library.json")
-    private val backup=File(dir,"previous.json")
-    fun read():Library {
-        if(!file.exists() && !backup.exists()) return samples()
-        return runCatching { decode(file.readBytes()) }.getOrElse {
-            val restored=decode(backup.readBytes())
-            if(file.exists()) Files.move(file.toPath(),File(dir,"broken-${id()}.json").toPath())
+    private val legacy=File(dir,"library.json")
+    private val legacyBackup=File(dir,"previous.json")
+    private val folder=File(dir,"books")
+    private val ready=File(folder,".complete")
+    private val written=HashMap<String,Book>()
+    private fun name(key:String)=if(key.matches(Regex("[A-Za-z0-9-]{1,100}"))) key
+        else java.security.MessageDigest.getInstance("SHA-256").digest(key.toByteArray()).joinToString("") { "%02x".format(it) }
+    private fun load(f:File)=Json.decodeFromString<Book>(f.readText()).also { it.check() }
+    @Synchronized fun read():Library {
+        written.clear()
+        if(!ready.exists()) return readLegacy()
+        val names=folder.listFiles().orEmpty().map { it.name }
+            .filter { it.endsWith(".json") || it.endsWith(".prev") }.map { it.substringBeforeLast('.') }.toSortedSet()
+        val books=names.mapNotNull { n ->
+            val current=File(folder,"$n.json")
+            val previous=File(folder,"$n.prev")
+            runCatching { load(current) }.getOrElse {
+                if(current.exists()) Files.move(current.toPath(),File(dir,"broken-${id()}.json").toPath())
+                runCatching { load(previous) }.getOrNull()
+            }
+        }.distinctBy { it.key }
+        return Library(books.sortedBy { it.key }).also { db -> db.books.forEach { written[it.key]=it } }
+    }
+    private fun readLegacy():Library {
+        if(!legacy.exists() && !legacyBackup.exists()) return samples()
+        return runCatching { decode(legacy.readBytes()) }.getOrElse {
+            val restored=decode(legacyBackup.readBytes())
+            if(legacy.exists()) Files.move(legacy.toPath(),File(dir,"broken-${id()}.json").toPath())
             restored
         }
     }
     @Synchronized fun write(db:Library) {
-        dir.mkdirs()
-        val data=db.bytes()
-        require(data.size<=LIMIT) { "Biblioteka przekracza 80 MiB" }
-        val tmp=File(dir,"next.tmp")
-        tmp.outputStream().use { it.write(data); it.fd.sync() }
-        if(file.exists()) {
-            val prev=File(dir,"previous.tmp")
-            file.copyTo(prev,overwrite=true)
-            Files.move(prev.toPath(),backup.toPath(),REPLACE_EXISTING,ATOMIC_MOVE)
+        folder.mkdirs()
+        for(b in db.books) if(written[b.key]!==b) {
+            val n=name(b.key)
+            val tmp=File(folder,"$n.tmp")
+            tmp.outputStream().use { it.write(Json.encodeToString(b).encodeToByteArray()); it.fd.sync() }
+            val current=File(folder,"$n.json")
+            if(current.exists()) Files.move(current.toPath(),File(folder,"$n.prev").toPath(),REPLACE_EXISTING,ATOMIC_MOVE)
+            Files.move(tmp.toPath(),current.toPath(),REPLACE_EXISTING,ATOMIC_MOVE)
+            written[b.key]=b
         }
-        Files.move(tmp.toPath(),file.toPath(),REPLACE_EXISTING,ATOMIC_MOVE)
+        val keys=db.books.mapTo(HashSet()) { it.key }
+        for(k in written.keys.filter { it !in keys }) {
+            val n=name(k)
+            File(folder,"$n.json").takeIf { it.exists() }?.let { Files.move(it.toPath(),File(folder,"$n.removed").toPath(),REPLACE_EXISTING) }
+            File(folder,"$n.prev").delete()
+            written.remove(k)
+        }
+        if(!ready.exists()) {
+            ready.createNewFile()
+            if(legacy.exists()) Files.move(legacy.toPath(),File(dir,"library-v1.json").toPath(),REPLACE_EXISTING)
+        }
     }
 }

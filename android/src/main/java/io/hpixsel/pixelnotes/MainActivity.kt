@@ -28,17 +28,65 @@ class MainActivity:ComponentActivity(),Platform {
     private var back:()->Boolean={ false }
     private val picking=androidx.compose.runtime.mutableStateOf(false)
     private var receive:((String,ByteArray)->Unit)?=null
-    private var pending:ByteArray?=null
+    private var pending:((OutputStream)->Unit)?=null
+    private var libraryRead:((InputStream)->Library)?=null
+    private var onLibrary:((Library)->Unit)?=null
     private fun toast(msg:String)=Toast.makeText(this,msg,Toast.LENGTH_LONG).show()
+    private var batch:((List<Book>)->Unit)?=null
+    private val pdfPicker=registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        val done=batch
+        batch=null
+        lifecycleScope.launch {
+            try {
+                if(done==null || uris.isEmpty()) return@launch
+                val imported=withContext(Dispatchers.IO) {
+                    val store=Store(filesDir)
+                    uris.map { uri ->
+                        val field=android.provider.OpenableColumns.DISPLAY_NAME
+                        val name=contentResolver.query(uri,arrayOf(field),null,null,null)?.use {
+                            if(it.moveToFirst()) it.getString(0) else null
+                        } ?: "PDF"
+                        contentResolver.openInputStream(uri)!!.use { input ->
+                            store.importPdf(name,input) { file ->
+                                PdfRenderer(ParcelFileDescriptor.open(file,ParcelFileDescriptor.MODE_READ_ONLY)).use { it.pageCount }
+                            }
+                        }
+                    }
+                }
+                done(imported)
+            } catch(ex:Exception) { toast("Błąd importu PDF: "+ex.message) }
+            finally { picking.value=false }
+        }
+    }
+    override fun pickPdfs(store:Store,callback:(List<Book>)->Unit) {
+        if(picking.value) return
+        picking.value=true
+        batch=callback
+        try { pdfPicker.launch(arrayOf("application/pdf")) }
+        catch(_:android.content.ActivityNotFoundException) {
+            picking.value=false
+            batch=null
+            toast("Brak systemowego selektora plików")
+        }
+    }
     private val reader=registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val cb=receive
         receive=null
-        if(uri==null || cb==null) {
+        val read=libraryRead
+        val onDone=onLibrary
+        libraryRead=null
+        onLibrary=null
+        if(uri==null || (cb==null && read==null)) {
             picking.value=false
             return@registerForActivityResult
         }
         lifecycleScope.launch {
             try {
+                if(read!=null && onDone!=null) {
+                    val db=withContext(Dispatchers.IO) { contentResolver.openInputStream(uri)!!.use(read) }
+                    onDone(db)
+                    return@launch
+                }
                 val data=withContext(Dispatchers.IO) {
                     contentResolver.openInputStream(uri)!!.use { input ->
                         val out=ByteArrayOutputStream()
@@ -52,8 +100,8 @@ class MainActivity:ComponentActivity(),Platform {
                         out.toByteArray()
                     }
                 }
-                cb(uri.lastPathSegment ?: "",data)
-            } catch(_:Exception) { toast("Błąd odczytu. Limit pliku wynosi 80 MiB.") }
+                cb?.invoke(uri.lastPathSegment ?: "",data)
+            } catch(ex:Exception) { toast("Błąd odczytu: "+ex.message) }
             finally { picking.value=false }
         }
     }
@@ -62,7 +110,7 @@ class MainActivity:ComponentActivity(),Platform {
         pending=null
         if(uri!=null && data!=null) lifecycleScope.launch {
             try {
-                withContext(Dispatchers.IO) { contentResolver.openOutputStream(uri,"wt")!!.use { it.write(data) } }
+                withContext(Dispatchers.IO) { contentResolver.openOutputStream(uri,"wt")!!.use(data) }
                 toast("Zapisano plik")
             } catch(_:Exception) { toast("Nie udało się zapisać pliku") }
         }
@@ -83,7 +131,28 @@ class MainActivity:ComponentActivity(),Platform {
     override fun openUrl(url:String) {
         runCatching { startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url))) }.onFailure { toast(url) }
     }
-    override fun save(name:String,data:ByteArray) { pending=data; writer.launch(name) }
+    override fun save(name:String,data:ByteArray) { pending={ it.write(data) }; writer.launch(name) }
+    override fun saveLibrary(store:Store,db:Library) {
+        pending={ store.pack(db,it) }
+        writer.launch("Biblioteka.pixelnotes")
+    }
+    override fun readLibrary(store:Store,callback:(Library)->Unit) {
+        if(picking.value) return
+        libraryRead=store::unpack
+        onLibrary=callback
+        pick("pixelnotes") { _,_ -> }
+    }
+    override fun pdfPage(file:File,index:Int):ImageBitmap {
+        PdfRenderer(ParcelFileDescriptor.open(file,ParcelFileDescriptor.MODE_READ_ONLY)).use { doc ->
+            doc.openPage(index).use { page ->
+                val factor=min(2000f/page.width,2828f/page.height)
+                val b=Bitmap.createBitmap(max(1,(page.width*factor).toInt()),max(1,(page.height*factor).toInt()),Bitmap.Config.ARGB_8888)
+                b.eraseColor(android.graphics.Color.WHITE)
+                page.render(b,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                return b.asImageBitmap()
+            }
+        }
+    }
     override fun pick(accept:String,callback:(String,ByteArray)->Unit) {
         if(picking.value) return
         picking.value=true
@@ -93,6 +162,8 @@ class MainActivity:ComponentActivity(),Platform {
         } catch(_:android.content.ActivityNotFoundException) {
             picking.value=false
             receive=null
+            libraryRead=null
+            onLibrary=null
             toast("Brak systemowego selektora plików")
         }
     }
@@ -136,6 +207,7 @@ class MainActivity:ComponentActivity(),Platform {
     private var last = Offset.Zero
     private var span = 0f
     private var resetTouch = false
+    private var pullStart:Offset?=null
 
     @OptIn(ExperimentalComposeUiApi::class)
     override fun pointer(editor:Editor)=Modifier.pointerInteropFilter { event ->
@@ -146,6 +218,10 @@ class MainActivity:ComponentActivity(),Platform {
             else -> false
         }
         fun point(i:Int) = Offset(event.getX(i),event.getY(i))
+        if(event.pointerCount>1 || isPen || action==MotionEvent.ACTION_CANCEL) {
+            pullStart=null
+            editor.pull=0f
+        }
         when {
             action==MotionEvent.ACTION_CANCEL -> {
                 editor.cancel()
@@ -177,6 +253,27 @@ class MainActivity:ComponentActivity(),Platform {
             }
             else -> {
                 val pos=point(0)
+                val density=resources.displayMetrics.density
+                if(action==MotionEvent.ACTION_DOWN) {
+                    pullStart=pos.takeIf { editor.atBottom && editor.index==editor.book.pages.lastIndex &&
+                        editor.draft==null && (editor.zoom==1f || pos.y>editor.viewport.y*.58f) }
+                }
+                val from=pullStart
+                if(from!=null && action==MotionEvent.ACTION_MOVE) {
+                    val dy=pos.y-from.y
+                    if(abs(pos.x-from.x)>48*density || (editor.zoom>1f && dy>0f)) {
+                        pullStart=null
+                        editor.pull=0f
+                    } else {
+                        val before=editor.pull
+                        editor.pull=((abs(dy)/density-16f)/104f).coerceIn(0f,1f)
+                        if(editor.pull==1f && before<1f) window.decorView.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                    }
+                }
+                if(action==MotionEvent.ACTION_UP && from!=null) {
+                    editor.finishPull()
+                    pullStart=null
+                }
                 val second=if(event.pointerCount>=2) point(1) else pos
                 val middle=(second+pos)/2f
                 val distance=(second-pos).getDistance()

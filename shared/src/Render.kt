@@ -20,6 +20,13 @@ fun DrawScope.paper(p:Paper) {
     }
     if(p==Paper.Grid) for(x in 20..WIDTH.toInt() step 24) drawLine(ink,Offset(x.toFloat(),0f),Offset(x.toFloat(),HEIGHT),1f)
 }
+fun Item.penWidth(force:Float):Float = width * when(nib) {
+    Nib.Mono -> 1f
+    Nib.Pressure -> .28f+.72f*force
+    Nib.Pencil -> .65f+.45f*force
+    Nib.Brush -> .2f+force.coerceAtMost(1.5f).pow(1.6f)*2.1f
+}
+
 fun DrawScope.paint(item:Item,measurer:TextMeasurer, image:(String)->ImageBitmap?) {
     val pts=item.pts
     val c=Color(item.color)
@@ -32,12 +39,29 @@ fun DrawScope.paint(item:Item,measurer:TextMeasurer, image:(String)->ImageBitmap
     }
     if(item.tool==Tool.Pen || item.tool==Tool.Marker) {
         val marker=item.tool==Tool.Marker
-        if(pts.size==1) drawCircle(if(marker)c.copy(alpha=.36f) else c,w/2,start)
+        if(pts.size==1) drawCircle(if(marker)c.copy(alpha=.36f) else c,if(marker)w/2 else item.penWidth(pts.first().force)/2,start)
         else if(marker) {
             val path=Path().apply { moveTo(start.x,start.y); for(p in pts) lineTo(p.x,p.y) }
             drawPath(path,c.copy(alpha=.36f),style=Stroke(w,cap=StrokeCap.Round,join=StrokeJoin.Round))
         } else for(i in 1..pts.lastIndex) {
-            drawLine(c,pts[i-1].offset(),pts[i].offset(),w*(pts[i].force*.72f+.28f),StrokeCap.Round)
+            val a=pts[i-1].offset()
+            val b=pts[i].offset()
+            val thickness=item.penWidth(pts[i].force)
+            if(item.nib!=Nib.Pencil) drawLine(c,a,b,thickness,StrokeCap.Round)
+            else {
+                val strength=.15f+.55f*pts[i].force.coerceAtMost(1f)
+                drawLine(c.copy(alpha=strength*.42f),a,b,thickness,StrokeCap.Round)
+                // Seed by sample index so the graphite does not flicker on redraw or zoom.
+                var seed=i*1103515245
+                fun grain():Float {
+                    seed=seed*1664525+1013904223
+                    return (seed ushr 8)/16777216f
+                }
+                repeat(((b-a).getDistance()*thickness*.6f).toInt().coerceIn(2,120)) {
+                    val p=a+(b-a)*grain()+Offset(grain()-.5f,grain()-.5f)*thickness
+                    drawCircle(c.copy(alpha=strength),.35f+.5f*grain(),p)
+                }
+            }
         }
         return
     }

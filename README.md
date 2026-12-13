@@ -19,29 +19,32 @@ Android z rysikiem · Windows · Linux
 
 ## Od zadania do powtórki
 
-1. **Napisz rozwiązanie.** Pióro reaguje na nacisk. Palcami przesuwasz i powiększasz stronę. Na komputerze użyj myszy, rolki oraz narzędzia dłoni.
-2. **Wstaw wykres obok obliczeń.** Przeciągnij po kartce narzędziem XY. Ponowne dotknięcie ikony otwiera zakres, podziałkę i etykiety. Przyciągaj odcinki do siatki, zaznacz obszar wielokątem i podpisz wynik.
+1. **Napisz rozwiązanie.** Wybierz pióro z naciskiem, cienkopis o stałej szerokości, ołówek albo pędzel. Pod ikoną palety jest 18 dodatkowych pasteli. Palcami przesuwasz i powiększasz stronę. Na komputerze użyj myszy, rolki oraz narzędzia dłoni.
+2. **Wstaw wykres obok obliczeń.** Przeciągnij po kartce narzędziem XY. Podziałkę osi oraz liczbę kolumn i wierszy tabeli zmieniasz przyciskami − i + na górnym pasku. Ponowne dotknięcie ikony otwiera pełne ustawienia. Przyciągaj odcinki do siatki, zaznacz obszar wielokątem i podpisz wynik.
 3. **Zrób kolejny krok.** Zaznacz grupę ramką, powiel ją i przesuń. Wstawiaj tabele, strzałki, elipsy i prostokąty. PDF lub obraz dodasz z menu strony.
-4. **Przenieś zeszyt na komputer.** Połącz urządzenia w sieci lokalnej albo wyeksportuj bibliotekę do pliku. Zaznaczenie możesz przekazać agentowi do sprawdzenia i wczytać wynik z Markdown.
+4. **Trzymaj przedmiot w jednym zeszycie.** Zakładki na dolnym pasku, np. Wykłady i Ćwiczenia, mają własne strony i numerację. Nową stronę dodasz przyciskiem albo przeciągając kartkę w górę na końcu zakładki.
+5. **Przenieś zeszyt na komputer.** Połącz urządzenia w sieci lokalnej albo wyeksportuj bibliotekę do pliku. Zaznaczenie możesz przekazać agentowi do sprawdzenia i wczytać wynik z Markdown.
 
 ## Instalacja i aktualizacje
 
-W [GitHub Releases](https://github.com/hpixsel/PixelNotes/releases/latest) wybierz plik dla swojego systemu. Wydanie **0.1.0 jest wersją testową**. Zacznij od przykładowych zeszytów i zachowaj kopie oryginalnych materiałów.
+W [GitHub Releases](https://github.com/hpixsel/PixelNotes/releases/latest) wybierz plik dla swojego systemu. Wydanie **0.2.0 jest wersją testową**. Zacznij od przykładowych zeszytów i zachowaj kopie oryginalnych materiałów.
 
 | System | Pakiet | Instalacja |
 |---|---|---|
 | Android 9+ | APK | Otwórz podpisany pakiet. Do pisania potrzebny jest rysik lub mysz. |
 | Windows x64 | MSI | Uruchom instalator. Pakiet zawiera środowisko Java. |
-| Ubuntu / Debian x64 | DEB | W katalogu pobierania uruchom `sudo apt install ./PixelNotes-0.1.0.deb`. |
+| Ubuntu / Debian x64 | DEB | W katalogu pobierania uruchom `sudo apt install ./PixelNotes-0.2.0.deb`. |
 
 **Ustawienia → Sprawdź aktualizacje na GitHubie** odczytuje najnowsze wydanie i proponuje pobranie odpowiedniego instalatora. Instalację potwierdzasz w systemie. Przed aktualizacją wyeksportuj bibliotekę. Zachowaj zainstalowaną aplikację podczas aktualizacji APK.
 
 ## Pliki i synchronizacja
 
 - Biblioteka działa offline. Na komputerze dane są w `~/.pixelnotes`, na Androidzie w prywatnym katalogu aplikacji. Odinstalowanie aplikacji na tablecie usuwa jej lokalne dane.
-- Wybierz synchronizację w bibliotece obu urządzeń. Przepisz adres i jednorazowy kod z komputera na tablet. Kliknij **Nasłuchuj**, następnie **Połącz**. Wymiana obejmuje całą bibliotekę wraz z koszem. Równoczesne edycje tworzą osobne kopie zeszytu.
+- Wybierz synchronizację w bibliotece obu urządzeń. Przepisz adres i jednorazowy kod z komputera na tablet. Kliknij **Nasłuchuj**, następnie **Połącz**. Wymiana obejmuje całą bibliotekę wraz z koszem i oryginałami PDF. Obie strony muszą mieć wersję 0.2 lub nowszą. Równoczesne edycje tworzą osobne kopie zeszytu.
 - Transfer w LAN używa AES-GCM. Dane na dysku i eksporty są jawne. Kopię zapasową .pixelnotes przechowuj osobno. Opcja odzyskiwania tworzy nowe zeszyty, dzięki czemu możesz wrócić do wcześniejszego stanu.
-- PDF jest zamieniany na obrazy stron, maksymalnie 80 stron na import. Adnotacje pozostają edytowalne. Limit całej biblioteki wynosi 80 MiB po serializacji. Duże materiały warto dzielić. Skala osi i położenie narysowanych obiektów są niezależne.
+- **Ustawienia → Importuj PDF jako zeszyt** zachowuje oryginalny plik i renderuje strony na bieżąco, więc podręcznik ma pełną jakość. PDF wstawiony z menu strony staje się obrazami stron, maksymalnie 80 na raz. Adnotacje pozostają edytowalne.
+- Każdy zeszyt jest zapisywany w osobnym pliku, z poprzednią wersją obok. Notatki bez PDF-ów mogą zajmować łącznie do 160 MiB. Skala osi i położenie narysowanych obiektów są niezależne.
+- Zeszyty z Samsung Notes można przenieść z pismem odręcznym jako edytowalnymi kreskami. Opis znajdziesz w [docs/TESTING.md](docs/TESTING.md#samsung-notes).
 
 <a id="ai"></a>
 ## Claude Code i Codex

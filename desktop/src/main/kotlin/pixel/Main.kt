@@ -28,12 +28,39 @@ class Computer:Platform {
             else JOptionPane.showMessageDialog(null,url)
         }
     }
-    override fun save(name:String,data:ByteArray) {
+    override fun pickPdfs(store:Store,callback:(List<Book>)->Unit) {
+        val picker=JFileChooser().apply {
+            isMultiSelectionEnabled=true
+            fileFilter=FileNameExtensionFilter("PDF","pdf")
+        }
+        if(picker.showOpenDialog(null)==JFileChooser.APPROVE_OPTION) {
+            runCatching { callback(picker.selectedFiles.map { importFile(store,it) }) }
+                .onFailure { JOptionPane.showMessageDialog(null,it.message) }
+        }
+    }
+    fun importFile(store:Store,file:File):Book=file.inputStream().use { input ->
+        store.importPdf(file.name,input) { pdf -> Loader.loadPDF(pdf).use { it.numberOfPages } }
+    }
+    override fun saveLibrary(store:Store,db:Library) = saveTo("Biblioteka.pixelnotes") { store.pack(db,it) }
+    override fun readLibrary(store:Store,callback:(Library)->Unit) {
+        val picker=JFileChooser()
+        picker.fileFilter=FileNameExtensionFilter("PixelNotes","pixelnotes")
+        if(picker.showOpenDialog(null)==JFileChooser.APPROVE_OPTION) {
+            runCatching { callback(picker.selectedFile.inputStream().use(store::unpack)) }
+                .onFailure { JOptionPane.showMessageDialog(null,it.message) }
+        }
+    }
+    override fun pdfPage(file:File,index:Int):ImageBitmap=Loader.loadPDF(file).use { doc ->
+        val box=doc.getPage(index).cropBox
+        PDFRenderer(doc).renderImage(index,minOf(2000f/box.width,2828f/box.height)).toComposeImageBitmap()
+    }
+    override fun save(name:String,data:ByteArray)=saveTo(name) { it.write(data) }
+    private fun saveTo(name:String,write:(OutputStream)->Unit) {
         val picker=JFileChooser().apply { selectedFile=File(name) }
         if(picker.showSaveDialog(null)==JFileChooser.APPROVE_OPTION) {
             val file=picker.selectedFile
             if(file.exists() && JOptionPane.showConfirmDialog(null,"Zastąpić plik?",name,JOptionPane.YES_NO_OPTION)!=0) return
-            runCatching { file.writeBytes(data) }.onFailure { JOptionPane.showMessageDialog(null,it.message) }
+            runCatching { file.outputStream().use(write) }.onFailure { JOptionPane.showMessageDialog(null,it.message) }
         }
     }
     override fun pick(accept:String,callback:(String,ByteArray)->Unit) {

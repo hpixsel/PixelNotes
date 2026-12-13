@@ -18,7 +18,7 @@ private fun seal(mode:Int,code:String,nonce:ByteArray,data:ByteArray):ByteArray 
     }
 }
 const val PORT=39481
-private fun Socket.exchange(db:Library,code:String,host:Boolean):Library {
+private fun Socket.exchange(db:Library,code:String,host:Boolean,store:Store?):Library {
     soTimeout=45000
     val input=DataInputStream(getInputStream().buffered())
     val output=DataOutputStream(getOutputStream().buffered())
@@ -27,29 +27,80 @@ private fun Socket.exchange(db:Library,code:String,host:Boolean):Library {
     output.write(local); output.flush()
     val remote=ByteArray(16).also(input::readFully)
     val context=if(host) local+remote else remote+local
-    fun nonce(server:Boolean)=MessageDigest.getInstance("SHA-256").digest(context+if(server) 1.toByte() else 0.toByte()).copyOf(12)
-    fun send(value:Library) {
-        val data=value.bytes()
+    var sent=0L
+    var received=0L
+    fun nonce(server:Boolean,seq:Long):ByteArray {
+        val label="PixelNotes:2:$server:$seq".toByteArray()
+        return MessageDigest.getInstance("SHA-256").digest(context+label).copyOf(12)
+    }
+    fun send(data:ByteArray) {
         require(data.size<=LIMIT)
-        val enc=seal(Cipher.ENCRYPT_MODE,code,nonce(host),data)
+        val enc=seal(Cipher.ENCRYPT_MODE,code,nonce(host,sent++),data)
         output.writeInt(enc.size); output.write(enc); output.flush()
     }
-    fun receive():Library {
+    fun receive(max:Int=LIMIT):ByteArray {
         val n=input.readInt()
-        require(n in 17..(LIMIT+16))
+        require(n in 16..(max+16))
         val data=ByteArray(n).also(input::readFully)
-        return decode(seal(Cipher.DECRYPT_MODE,code,nonce(!host),data))
+        return seal(Cipher.DECRYPT_MODE,code,nonce(!host,received++),data)
     }
-    return if(host) merge(db,receive()).also(::send) else { send(db); receive() }
+    val merged=if(host) merge(db,decode(receive())).also { send(it.bytes()) }
+        else { send(db.bytes()); decode(receive()) }
+    val refs=merged.sources()
+    if(refs.isNotEmpty()) {
+        val disk=requireNotNull(store)
+        val chunk=256*1024
+        fun supply() {
+            for(hash in refs) {
+                val wanted=receive(1).single().toInt()
+                if(wanted==0) continue
+                require(wanted==1)
+                disk.pdf(hash).inputStream().use { file ->
+                    val buf=ByteArray(chunk)
+                    while(true) {
+                        val n=file.read(buf)
+                        if(n<0) break
+                        send(if(n==chunk)buf else buf.copyOf(n))
+                    }
+                    send(ByteArray(0))
+                }
+            }
+        }
+        fun fetch() {
+            var budget=MAX_BUNDLE
+            for(hash in refs) {
+                if(disk.pdf(hash).isFile) { send(byteArrayOf(0)); continue }
+                send(byteArrayOf(1))
+                val blocks=object:InputStream() {
+                    var current=ByteArrayInputStream(ByteArray(0))
+                    override fun read():Int=error("Only buffered reads are supported")
+                    override fun read(b:ByteArray,off:Int,len:Int):Int {
+                        if(current.available()==0) {
+                            val data=receive(chunk)
+                            if(data.isEmpty()) return -1
+                            current=ByteArrayInputStream(data)
+                        }
+                        return current.read(b,off,len)
+                    }
+                }
+                disk.receivePdf(hash,blocks,budget)
+                budget-=disk.pdf(hash).length()
+            }
+        }
+        if(host) { fetch(); supply() } else { supply(); fetch() }
+    }
+    send(byteArrayOf(1))
+    require(receive(1).single()==1.toByte())
+    return merged
 }
-fun hostOnce(db:Library,code:String,port:Int=PORT):Library=ServerSocket(port).use {
+fun hostOnce(db:Library,code:String,port:Int=PORT,store:Store?=null):Library=ServerSocket(port).use {
     it.soTimeout=120000
-    it.accept().use { s -> s.exchange(db,code,true) }
+    it.accept().use { s -> s.exchange(db,code,true,store) }
 }
-fun joinOnce(db:Library,address:String,code:String,port:Int=PORT):Library=Socket().use {
+fun joinOnce(db:Library,address:String,code:String,port:Int=PORT,store:Store?=null):Library=Socket().use {
     require(code.length==20)
     it.connect(InetSocketAddress(address,port),8000)
-    it.exchange(db,code,false)
+    it.exchange(db,code,false,store)
 }
 fun addresses()=NetworkInterface.getNetworkInterfaces().toList().flatMap { it.inetAddresses.toList() }
     .filter { it is Inet4Address && it.isSiteLocalAddress }.joinToString("  •  ") { it.hostAddress ?: "" }

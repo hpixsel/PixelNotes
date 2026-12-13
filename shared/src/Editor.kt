@@ -11,6 +11,10 @@ interface Platform {
     val version:String
     val ext:String
     fun openUrl(url:String)
+    fun pickPdfs(store:Store,callback:(List<Book>)->Unit)
+    fun readLibrary(store:Store,callback:(Library)->Unit)
+    fun saveLibrary(store:Store,db:Library)
+    fun pdfPage(file:java.io.File,index:Int):ImageBitmap
     fun save(name:String,data:ByteArray)
     fun pick(accept:String,callback:(String,ByteArray)->Unit)
     fun bitmap(data:ByteArray):ImageBitmap
@@ -28,8 +32,42 @@ class Editor(val platform:Platform, initial:Book, val saveBook:(Book)->Unit) {
     var index by mutableIntStateOf(0)
     val page get()=book.pages[index]
     var tool by mutableStateOf(Tool.Pen)
-    var ink by mutableLongStateOf(WHITE)
+    var ink by mutableLongStateOf(if(initial.pages.first().pdf==null) WHITE else 0xff202634L)
     var weight by mutableFloatStateOf(4f)
+    var nib by mutableStateOf(Nib.Pressure)
+    var pull by mutableFloatStateOf(0f)
+    var addedPage by mutableStateOf<String?>(null)
+    val atBottom get()=shift.y+HEIGHT*scale*zoom<=viewport.y+1f
+    // Tabs are page labels: each tab pages and numbers only its own pages.
+    val sections get()=book.pages.map { it.section }.distinct()
+    val inSection get()=book.pages.indices.filter { book.pages[it].section==page.section }
+    fun step(by:Int) { inSection.let { s -> s.getOrNull(s.indexOf(index)+by)?.let(::go) } }
+    fun openSection(name:String) { book.pages.indexOfFirst { it.section==name }.takeIf { it>=0 }?.let(::go) }
+    fun addSection(name:String) {
+        update(book.copy(pages=book.pages+Page(paper=page.paper,section=name)))
+        go(book.pages.lastIndex)
+    }
+    fun renameSection(name:String) {
+        val old=page.section
+        update(book.copy(pages=book.pages.map { if(it.section==old) it.copy(section=name) else it }))
+    }
+    fun finishPull() {
+        val add=pull>=1f && atBottom && index==inSection.last() && draft==null
+        pull=0f
+        if(add) {
+            insert(listOf(Page(paper=page.paper)))
+            addedPage=page.key
+        }
+    }
+    fun undoAdd() {
+        val before=inSection.dropLast(1).lastOrNull()
+        if(addedPage==page.key && before!=null && page.items.isEmpty() && index==inSection.last()) {
+            val current=book
+            val gone=index
+            go(before)
+            update(current.copy(pages=current.pages.filterIndexed { i,_ -> i!=gone }))
+        }
+    }
     var fill by mutableStateOf(false)
     var snap by mutableStateOf(false)
     var axes by mutableStateOf(Config())
@@ -75,14 +113,19 @@ class Editor(val platform:Platform, initial:Book, val saveBook:(Book)->Unit) {
         replace(src.removeAt(src.lastIndex))
     }
     fun go(i:Int) {
+        addedPage=null
+        pull=0f
         cancel(); selected=emptySet()
         undo.clear(); redo.clear()
+        val wasPdf=page.pdf!=null
         index=i.coerceIn(book.pages.indices)
+        if(wasPdf && page.pdf==null && ink==0xff202634L) ink=WHITE
+        if(page.pdf!=null && ink==WHITE) ink=0xff202634L
         reset()
     }
     fun reset() { zoom=1f; shift=Offset.Zero }
     fun insert(pages:List<Page>) {
-        update(book.copy(pages=book.pages.toMutableList().apply { addAll(index+1,pages) }))
+        update(book.copy(pages=book.pages.toMutableList().apply { addAll(index+1,pages.map { it.copy(section=page.section) }) }))
         go(index+1)
     }
     fun choose(t:Tool) { cancel(); selected=emptySet(); tool=t }
@@ -116,7 +159,24 @@ class Editor(val platform:Platform, initial:Book, val saveBook:(Book)->Unit) {
         }
         return Pt(grid(p.x,20f,24f),grid(p.y,20f,24f))
     }
+    fun adjust(horizontal:Boolean,step:Int) {
+        val target=selection.singleOrNull()
+        val kind=target?.tool ?: tool
+        if(kind!=Tool.Axes && kind!=Tool.Table) return
+        val old=target?.config ?: if(kind==Tool.Table)table else axes
+        val cfg=if(kind==Tool.Table) {
+            if(horizontal)old.copy(xmax=(old.xmax+step).coerceIn(1,30))
+            else old.copy(ymax=(old.ymax+step).coerceIn(1,30))
+        } else if(horizontal) old.copy(dx=old.dx+step) else old.copy(dy=old.dy+step)
+        if(!cfg.valid() || cfg==old) return
+        if(target!=null) change(page.copy(items=page.items.map { if(it.key==target.key) it.copy(config=cfg) else it }))
+        else if(kind==Tool.Table) table=cfg else axes=cfg
+    }
+
     fun down(o:Offset,pressure:Float=1f,erase:Boolean=false) {
+        addedPage=null
+        pull=0f
+        if(tool!=Tool.Select) selected=emptySet()
         actual=if(erase) Tool.Erase else tool
         val p=position(o,pressure)
         lastPan=o
@@ -139,7 +199,7 @@ class Editor(val platform:Platform, initial:Book, val saveBook:(Book)->Unit) {
                 }
             }
             else -> draft=Item(actual,listOf(p),ink,if(actual==Tool.Marker) weight*6 else weight,
-                config=if(actual==Tool.Table)table else axes,fill=fill)
+                config=if(actual==Tool.Table)table else axes,fill=fill,nib=if(actual==Tool.Pen)nib else Nib.Pressure)
         }
     }
     private fun erase(p:Pt) {
@@ -173,7 +233,10 @@ class Editor(val platform:Platform, initial:Book, val saveBook:(Book)->Unit) {
                     selected=hits.map { it.key }.toSet()
                 }
                 else -> if(d.tool==Tool.Pen || d.tool==Tool.Marker || d.pts.first().distance(d.pts.last())>3f)
-                    change(page.copy(items=page.items+d))
+                    {
+                        change(page.copy(items=page.items+d))
+                        if(d.tool==Tool.Axes || d.tool==Tool.Table) selected=setOf(d.key)
+                    }
             }
         }
         cancel()

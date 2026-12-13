@@ -22,15 +22,21 @@ class PixelTests {
     @Test fun storageRecovery() {
         val dir=Files.createTempDirectory("pixel-test").toFile()
         try {
+            val a=Library(samples().books.sortedBy { it.key })
+            dir.resolve("library.json").writeBytes(a.bytes())
             val store=Store(dir)
-            val a=samples()
-            store.write(a)
-            store.write(Library())
-            assertEquals(Library(),store.read())
-            dir.resolve("library.json").writeText("broken")
             assertEquals(a,store.read())
             store.write(a)
-            assertEquals(a,store.read())
+            assertFalse(dir.resolve("library.json").exists())
+            val first=a.books.first()
+            val edited=first.copy(title="Zmieniony").change()
+            val b=Library(a.books.map { if(it.key==first.key) edited else it })
+            store.write(b)
+            assertEquals(b,Store(dir).read())
+            dir.resolve("books/${first.key}.json").writeText("broken")
+            assertEquals(a,Store(dir).read())
+            store.write(Library(b.books.drop(1)))
+            assertEquals(b.books.drop(1),Store(dir).read().books)
         } finally { dir.deleteRecursively() }
     }
     @Test fun importCountsOtherBooksAndTrash() {
@@ -73,6 +79,17 @@ class PixelTests {
             choose(Tool.Select); down(Offset(100f,100f)); move(Offset(950f,950f)); up()
             duplicate(); assertEquals(4,page.items.distinctBy { it.key }.size)
             insert(listOf(Page())); assertFalse(canUndo)
+        }
+    }
+    @Test fun sections() {
+        val editor=Editor(Computer(),Book("T",pages=listOf(Page(section="W"),Page(section="C"),Page(section="W")))) {}
+        with(editor) {
+            assertEquals(listOf("W","C"),sections)
+            step(1); assertEquals(2,index)
+            insert(listOf(Page())); assertEquals("W",page.section); assertEquals(3,index)
+            openSection("C"); assertEquals(1,index); step(1); assertEquals(1,index)
+            addSection("Lab"); assertEquals(listOf(4),inSection)
+            renameSection("Laboratorium"); assertEquals(listOf("W","C","Laboratorium"),sections)
         }
     }
     @Test fun updates() {

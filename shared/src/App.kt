@@ -92,7 +92,7 @@ val palette=listOf(WHITE,MINT,VIOLET,GOLD,BLUE,CORAL)
         SideEffect { registerBack(::back) }
         Surface(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing),color=Back) {
             val ed=editor
-            if(ed!=null) key(ed) { Workspace(ed,db,save,{ editor=null },{ result=it }) }
+            if(ed!=null) key(ed) { Workspace(ed,db,store,save,{ editor=null },{ result=it }) }
             else LibraryScreen(db,::open,{ dialog=it },::put)
         }
         val close={ dialog="" }
@@ -116,12 +116,12 @@ val palette=listOf(WHITE,MINT,VIOLET,GOLD,BLUE,CORAL)
                     close()
                     job {
                         val before=db
-                        val after=withContext(Dispatchers.IO) { if(host) hostOnce(before,code) else joinOnce(before,address.trim(),input) }
+                        val after=withContext(Dispatchers.IO) { if(host) hostOnce(before,code,store=store) else joinOnce(before,address.trim(),input,store=store) }
                         persist(after)
                         result="Wymieniono zeszyty. Równoległe zmiany zachowano w osobnych kopiach."
                     }
                 }) {
-                    Text("Oba urządzenia wymienią całą bibliotekę, również kosz. Użyj zaufanej sieci Wi-Fi.")
+                    Text("Oba urządzenia wymienią bibliotekę, oryginały PDF oraz kosz. Użyj wersji 0.2 lub nowszej na obu urządzeniach i zaufanej sieci Wi-Fi.")
                     if(host) {
                         Text("Adres komputera",color=Faint); Text(remember { addresses() },color=Accent)
                         Text("Jednorazowy kod",color=Faint); Text(code.chunked(5).joinToString(" "),color=Accent,fontWeight=FontWeight.Bold)
@@ -132,26 +132,47 @@ val palette=listOf(WHITE,MINT,VIOLET,GOLD,BLUE,CORAL)
                     }
                 }
             }
+            "purge" -> {
+                val gone=db.books.filter { it.deleted }
+                modal("Opróżnić kosz?",close,"Usuń na zawsze",true,{
+                    persist(db.copy(books=db.books.filterNot { it.deleted }))
+                    close()
+                }) { Text("Zeszyty w koszu: ${gone.size}. Usunięcia nie można cofnąć na tym urządzeniu. Urządzenie, które ma jeszcze te zeszyty, przywróci je przy synchronizacji.") }
+            }
             "settings" -> {
                 modal("PixelNotes  "+platform.version,close) {
                     Text("Dane są przechowywane na tym urządzeniu. Zachowaj kopię przed aktualizacją.",color=Faint)
-                    TextButton(onClick={ platform.save("Biblioteka.pixelnotes",db.bytes()) }) { Text("Eksportuj bibliotekę") }
                     TextButton(onClick={
                         close()
-                        platform.pick("pixelnotes") { _,data -> job {
+                        platform.pickPdfs(store) { imported -> job {
+                            val before=db
+                            val added=imported.distinctBy { it.key }.filter { b -> before.books.none { it.key==b.key } }
+                            val next=Library(before.books+added)
+                            withContext(Dispatchers.IO) {
+                                require(next.bytes().size<=LIMIT-8*1024*1024)
+                                require(next.sources().sumOf { store.pdf(it).length() }<=MAX_BUNDLE)
+                            }
+                            if(added.isNotEmpty()) persist(next)
+                            result="Dodano zeszyty: ${added.size}. Strony: ${added.sumOf { it.pages.size }}. Pominięto duplikaty: ${imported.size-added.size}."
+                        } }
+                    }) { Text("Importuj PDF jako zeszyt") }
+                    TextButton(onClick={ platform.saveLibrary(store,db) }) { Text("Eksportuj bibliotekę") }
+                    TextButton(onClick={
+                        close()
+                        platform.readLibrary(store) { imported -> job {
                             val local=db
                             persist(withContext(Dispatchers.IO) {
-                                merge(local,decode(data)).also { require(it.bytes().size<=LIMIT) { "Za duża biblioteka" } }
+                                merge(local,imported).also { require(it.bytes().size<=LIMIT) { "Za duża biblioteka" } }
                             })
-                            result="Zaimportowano bibliotekę"
+                            result="Zaimportowano zeszyty: ${imported.books.size}. Strony: ${imported.books.sumOf { it.pages.size }}."
                         } }
                     }) { Text("Scal z plikiem .pixelnotes") }
                     TextButton(onClick={
                         close()
-                        platform.pick("pixelnotes") { _,data -> job {
+                        platform.readLibrary(store) { imported -> job {
                             val before=db
                             val restored=withContext(Dispatchers.IO) {
-                                decode(data).books.filterNot { it.deleted }.map {
+                                imported.books.filterNot { it.deleted }.map {
                                     it.copy(key=id(),revision=id(),history=emptyList(),title=it.title+" · odzyskano")
                                 }
                             }
@@ -172,7 +193,7 @@ val palette=listOf(WHITE,MINT,VIOLET,GOLD,BLUE,CORAL)
                 }
             }
         }
-        if(busy) AlertDialog(onDismissRequest={},confirmButton={},text={ Text("Trwa operacja… Przy synchronizacji połącz teraz tablet z komputerem.") },title={ LinearProgressIndicator() })
+        if(busy) AlertDialog(onDismissRequest={},confirmButton={},text={ Text("Trwa operacja… Przy synchronizacji połącz tablet z komputerem i poczekaj na przesłanie dokumentów.") },title={ LinearProgressIndicator() })
         if(result.isNotEmpty()) {
             val url=result
             val done={ result="" }
@@ -204,7 +225,8 @@ val palette=listOf(WHITE,MINT,VIOLET,GOLD,BLUE,CORAL)
         Spacer(Modifier.height(32.dp))
         Row(verticalAlignment=Alignment.CenterVertically) {
             Text(if(trash)"Kosz" else "Moje zeszyty",Modifier.weight(1f),fontSize=28.sp,fontWeight=FontWeight.Bold)
-            Button({ menu("new") },shape=round) { Icon(Icons.Rounded.Add,null); Text("  Nowy zeszyt") }
+            if(!trash) Button({ menu("new") },shape=round) { Icon(Icons.Rounded.Add,null); Text("  Nowy zeszyt") }
+            else if(books.isNotEmpty()) OutlinedButton({ menu("purge") },shape=round) { Icon(Icons.Rounded.DeleteForever,null); Text("  Opróżnij kosz") }
         }
         Spacer(Modifier.height(20.dp))
         Row(Modifier.fillMaxWidth().clip(round).background(Panel).padding(15.dp),verticalAlignment=Alignment.CenterVertically) {
