@@ -284,6 +284,29 @@ class PixelTests {
             assertEquals(3,page.items.single().config.xmax); assertEquals(1,page.items.size)
         }
     }
+    @Test fun selectionFrameTouchesAndFingerTapPicks() {
+        val line=Item(Tool.Pen,listOf(Pt(100f,100f),Pt(400f,100f)))
+        val rect=Item(Tool.Rect,listOf(Pt(500f,500f),Pt(700f,700f)))
+        assertTrue(line.touches(SelectionFrame(200f,80f,220f,120f)))
+        assertFalse(line.touches(SelectionFrame(200f,110f,220f,130f)))
+        assertTrue(rect.touches(SelectionFrame(690f,690f,800f,800f)))
+        // A diagonal stroke whose bounding box overlaps the frame but whose ink misses it.
+        val diagonal=Item(Tool.Pen,listOf(Pt(0f,0f),Pt(300f,300f)))
+        assertFalse(diagonal.touches(SelectionFrame(200f,0f,300f,100f)))
+        with(Editor(Computer(),Book("Tap",pages=listOf(Page(items=listOf(line,rect))))) {}) {
+            viewport=Offset(WIDTH,HEIGHT)
+            fun screen(p:Pt)=Offset(startX+p.x*scale*zoom,shift.y+(top(index)+p.y)*scale*zoom)
+            choose(Tool.Select)
+            down(screen(Pt(380f,90f))); move(screen(Pt(450f,150f))); up()
+            assertEquals(setOf(line.key),selected)
+            choose(Tool.Pen)
+            assertFalse(tap(screen(Pt(800f,1000f))))
+            assertTrue(tap(screen(Pt(600f,600f)))); assertEquals(Tool.Select,tool); assertEquals(setOf(rect.key),selected)
+            // Tapping empty paper puts the pen back.
+            down(screen(Pt(800f,1000f))); up(); assertEquals(Tool.Pen,tool)
+            transform(Offset.Zero,Offset.Zero,.1f); assertEquals(.5f,zoom)
+        }
+    }
     @Test fun scribbleDeletesOnlyWhatItCovers() {
         val word=Item(Tool.Pen,(0..20).map { Pt(100f+it*5f,200f+(if(it%2==0)0f else 10f)) })
         val far=Item(Tool.Pen,listOf(Pt(500f,500f),Pt(560f,520f)))

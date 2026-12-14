@@ -197,6 +197,24 @@ fun Item.fitAxes(anchor:Pt,toward:Pt,base:Config=config,cell:Float=AXIS_CELL):It
     return copy(pts=listOf(Pt(min(ax,bx),min(ay,by)),Pt(max(ax,bx),max(ay,by))),config=if(next.valid()) next else config)
 }
 
+// Liang-Barsky: whether segment a-b enters the frame.
+private fun SelectionFrame.crosses(a:Pt,b:Pt):Boolean {
+    var t0=0f; var t1=1f
+    val dx=b.x-a.x; val dy=b.y-a.y
+    for((p,q) in listOf(-dx to a.x-left,dx to right-a.x,-dy to a.y-top,dy to bottom-a.y)) {
+        if(p==0f) { if(q<0f) return false; continue }
+        val r=q/p
+        if(p<0f) { if(r>t1) return false; if(r>t0) t0=r } else { if(r<t0) return false; if(r<t1) t1=r }
+    }
+    return true
+}
+/** Whether a selection frame touches the item: any piece of a stroke or line, or any overlap with a shape's box. */
+fun Item.touches(f:SelectionFrame):Boolean {
+    if(right<f.left || left>f.right || bottom<f.top || top>f.bottom) return false
+    if(tool !in listOf(Tool.Pen,Tool.Marker,Tool.Arrow,Tool.Line)) return true
+    return f.contains(pts[0]) || pts.zipWithNext().any { (a,b) -> f.crosses(a,b) }
+}
+
 private fun Item.axesFrame()=if(oriented) localBox() else LocalBox(Pt(left,top),Pt(1f,0f),Pt(0f,1f),right-left,bottom-top)
 /** Grips on axes: the origin, then the first tick of the x and the y axis. */
 fun Item.axesHandles():List<Pt> = with(config) {

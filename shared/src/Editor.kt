@@ -332,7 +332,7 @@ class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage
         update(book.copy(pages=book.pages.toMutableList().apply { addAll(index+1,pages.map { it.copy(section=page.section) }) }))
         go(index+1)
     }
-    fun choose(t:Tool) { cancel(); cropKey=null; selected=emptySet(); multiPick=false; tool=t; loadInk() }
+    fun choose(t:Tool) { backTool=null; cancel(); cropKey=null; selected=emptySet(); multiPick=false; tool=t; loadInk() }
     fun styleSelected(transform:(Item)->Item) {
         if(selected.isNotEmpty()) change(page.copy(items=page.items.map { if(it.key in selected) transform(it) else it }))
     }
@@ -352,7 +352,7 @@ class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage
     fun transform(center:Offset,pan:Offset,factor:Float) {
         glide=null
         val oldZoom=zoom
-        zoom=(zoom*factor).coerceIn(1f,6f)
+        zoom=(zoom*factor).coerceIn(.5f,6f)
         val d=center-Offset(viewport.x/2,0f)
         val next=shift+pan+(d-shift)*(1f-zoom/oldZoom)
         val maxX=max(0f,(WIDTH*scale*zoom-viewport.x)/2)
@@ -360,6 +360,23 @@ class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage
         if(draft==null && gesture==null && selected.isEmpty()) select(at(viewport.y/2))
     }
     val startX get()=(viewport.x-WIDTH*scale*zoom)/2+shift.x
+    // The tool to return to after a finger tap picked an object for editing.
+    private var backTool:Tool?=null
+    /** A finger tap on an object selects it for editing; tapping empty paper afterwards returns to the previous tool. */
+    fun tap(o:Offset):Boolean {
+        if(tool==Tool.Select || cropping!=null) return false
+        select(at(o.y))
+        val p=raw(o)
+        // Skip full-page pictures such as imported PDF pages: a tap there should not grab the whole page.
+        val hit=page.items.lastOrNull { it.hit(p,12f/zoom+it.width/2) &&
+            !(it.tool==Tool.Image && (it.right-it.left)*(it.bottom-it.top)>WIDTH*HEIGHT*.6f) } ?: return false
+        val back=tool
+        choose(Tool.Select)
+        backTool=back
+        selected=setOf(hit.key)
+        haptic()
+        return true
+    }
     private fun raw(o:Offset,pressure:Float=1f)=Pt((o.x-startX)/(scale*zoom),(o.y-shift.y)/(scale*zoom)-top(index),pressure.coerceIn(.05f,2f))
     fun position(o:Offset,pressure:Float=1f):Pt {
         val p=raw(o,pressure)
@@ -531,10 +548,11 @@ class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage
                 Tool.Select -> {
                     val hits=if(d.pts.first().distance(d.pts.last())<8f)
                         listOfNotNull(page.items.lastOrNull { it.hit(anchor,10f) })
-                    else page.items.filter { it.pts.all { p -> d.contains(p) } }
+                    else SelectionFrame(d.left,d.top,d.right,d.bottom).let { f -> page.items.filter { it.touches(f) } }
                     val keys=hits.map { it.key }.toSet()
                     selected=if(!multiPick) keys else if(keys.size==1 && keys.first() in selected)
                         selected-keys else selected+keys
+                    if(selected.isEmpty()) backTool?.let { cancel(); choose(it) }
                 }
                 else -> {
                     val gone=if(d.tool==Tool.Pen && scribbleErase) scribbled(d.pts,page.items) else emptyList()

@@ -220,6 +220,8 @@ class MainActivity:ComponentActivity(),Platform {
     private var fling:Job?=null
     private var pinched=false
     private var selectingByTouch=false
+    private var tapStart=Offset.Zero
+    private var tapTime=0L
     // Palm rejection: a hand that lands while the S Pen hovers or just lifted is not a scroll or a selection.
     private var penNear=false
     private var penSeen=0L
@@ -241,6 +243,8 @@ class MainActivity:ComponentActivity(),Platform {
         if(stylus && (action==MotionEvent.ACTION_HOVER_ENTER || action==MotionEvent.ACTION_HOVER_MOVE)) penNear=true
         if(action==MotionEvent.ACTION_HOVER_EXIT) penNear=false
         if(action==MotionEvent.ACTION_DOWN && !isPen) palm=penNear || android.os.SystemClock.uptimeMillis()-penSeen<400
+        // Two fingers are a pinch, not a resting palm.
+        if(palm && action==MotionEvent.ACTION_POINTER_DOWN && event.pointerCount==2 && !stylus) palm=false
         if(palm && !isPen && penId==-1) {
             if(action==MotionEvent.ACTION_UP || action==MotionEvent.ACTION_CANCEL) palm=false
             return@pointerInteropFilter true
@@ -312,8 +316,9 @@ class MainActivity:ComponentActivity(),Platform {
                 val pos=point(0)
                 val density=resources.displayMetrics.density
                 if(action==MotionEvent.ACTION_DOWN) {
+                    tapStart=pos; tapTime=event.eventTime
                     pullStart=pos.takeIf { editor.atBottom &&
-                        editor.draft==null && (editor.zoom==1f || pos.y>editor.viewport.y*.58f) }
+                        editor.draft==null && (editor.zoom<=1f || pos.y>editor.viewport.y*.58f) }
                 }
                 val from=pullStart
                 if(from!=null && action==MotionEvent.ACTION_MOVE) {
@@ -328,6 +333,12 @@ class MainActivity:ComponentActivity(),Platform {
                     }
                 }
                 val pages=editor.book.pages.size
+                // A short, still finger tap picks the object under it for editing.
+                if(action==MotionEvent.ACTION_UP && !pinched && event.eventTime-tapTime<300 &&
+                    (pos-tapStart).getDistance()<12*density && editor.tap(pos)) {
+                    pullStart=null; editor.pull=0f
+                    return@pointerInteropFilter true
+                }
                 if(action==MotionEvent.ACTION_UP && from!=null) {
                     editor.finishPull()
                     pullStart=null
