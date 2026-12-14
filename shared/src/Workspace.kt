@@ -210,7 +210,8 @@ private val tools=mapOf(
             // The pull toast sits outside the ink surface so its button gets taps.
             Box(Modifier.weight(1f).fillMaxHeight()) {
             Box(Modifier.matchParentSize().clipToBounds().background(Back).onSizeChanged { resize(it.width.toFloat(),it.height.toFloat()) }.then(platform.pointer(e))) {
-                val transforming by remember(e) { derivedStateOf { preview!=null } }
+                val layers=rememberTransformLayers(e,previewWidth,density)
+                val transforming by remember(e) { derivedStateOf(structuralEqualityPolicy()) { preview!=null } }
                 Canvas(Modifier.matchParentSize().graphicsLayer()) {
                     translate(startX,shift.y) { scale(scale*zoom,pivot=Offset.Zero) {
                         for(n in visible) translate(0f,top(n)) { clipRect(0f,0f,WIDTH,HEIGHT) {
@@ -241,6 +242,13 @@ private val tools=mapOf(
                             }
                             paper(pg.paper)
                             pdfLayer(pg)
+                            if(live && transforming) {
+                                layers.value?.background?.let { bitmap ->
+                                    val factor=WIDTH/bitmap.width
+                                    scale(factor,pivot=Offset.Zero) { drawImage(bitmap) }
+                                    return@clipRect
+                                }
+                            }
                             pg.items.forEach { i ->
                                 if(!live) paint(i,measurer,::image)
                                 else if(i.key !in removed && !(transforming && i.key in selected)) paint(i,measurer,::image)
@@ -282,15 +290,24 @@ private val tools=mapOf(
                             else if(selected.isNotEmpty()) {
                                 val transform=preview
                                 val items=selection
-                                val shown=if(transform==null) items else items.map(transform::apply)
-                                if(transform!=null) shown.forEach { paint(it,measurer,::image) }
-                                (if(transform==null) selectionBounds else shown.bounds())?.let {
+                                val frame=if(transform==null) selectionBounds else {
+                                    val layer=layers.value
+                                    if(layer!=null) {
+                                        drawGroup(layer,transform)
+                                        selectionBounds?.let { transform.frame(it,layer.hull) }
+                                    } else {
+                                        val shown=items.map(transform::apply)
+                                        shown.forEach { paint(it,measurer,::image) }
+                                        shown.bounds()
+                                    }
+                                }
+                                if(frame!=null) {
                                     if(multiPick) {
                                         for(obj in items) drawRect(Accent,Offset(obj.left-3,obj.top-3),
                                             Size(obj.right-obj.left+6,obj.bottom-obj.top+6),style=Stroke(2f*handleUnit))
                                     }
-                                    else if(tool==Tool.Select) selectionHandles(it,handleUnit,canStretch)
-                                    else drawRect(Accent,Offset(it.left,it.top),Size(it.width,it.height),style=Stroke(2f))
+                                    else if(tool==Tool.Select) selectionHandles(frame,handleUnit,canStretch)
+                                    else drawRect(Accent,Offset(frame.left,frame.top),Size(frame.width,frame.height),style=Stroke(2f))
                                 }
                             }
                         } }

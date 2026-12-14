@@ -31,6 +31,11 @@ internal class ZoomPreview(val page:Page,val window:ZoomWindow,val bitmap:ImageB
 // so it works before and after the background arrives.
 internal suspend fun renderPreview(pg:Page,window:ZoomWindow,density:Density,
     measurer:TextMeasurer,image:(String)->ImageBitmap?):ImageBitmap {
+    return renderLayer(pg.items,if(pg.pdf==null)pg.paper else null,window,density,measurer,image)
+}
+
+internal suspend fun renderLayer(items:List<Item>,background:Paper?,window:ZoomWindow,density:Density,
+    measurer:TextMeasurer,image:(String)->ImageBitmap?):ImageBitmap {
     val bitmap=ImageBitmap(window.width,window.height)
     val job=currentCoroutineContext()
     CanvasDrawScope().draw(density,LayoutDirection.Ltr,Canvas(bitmap),
@@ -39,8 +44,8 @@ internal suspend fun renderPreview(pg:Page,window:ZoomWindow,density:Density,
             translate(-window.x.toFloat(),-window.y.toFloat())
             scale(window.scale,window.scale,Offset.Zero)
         }) {
-            if(pg.pdf==null) paper(pg.paper)
-            pg.items.forEach {
+            if(background!=null) paper(background)
+            items.forEach {
                 job.ensureActive()
                 paint(it,measurer,image)
             }

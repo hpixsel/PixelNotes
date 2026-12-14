@@ -13,11 +13,12 @@ fun Pt.offset()=Offset(x,y)
 // A short object list can still contain thousands of brush samples or
 // more photos than the editor can keep decoded at once.
 internal const val DECODED_IMAGES=3
-internal fun Page.canPreviewInk():Boolean {
-    if(items.size>=100) return true
+internal fun Page.canPreviewInk()=items.needsPreview()
+internal fun List<Item>.needsPreview():Boolean {
+    if(size>=100) return true
     var samples=0
     var images=0
-    for(item in items) {
+    for(item in this) {
         when(item.tool) {
             Tool.Image -> if(++images>DECODED_IMAGES) return true
             Tool.Pen -> samples+=item.pts.size * (if(item.nib==Nib.Pencil) 12 else 1)

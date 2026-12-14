@@ -11,6 +11,60 @@ import androidx.compose.ui.unit.LayoutDirection
 import kotlin.test.*
 
 class SelectionTests {
+    @Test fun groupOutlineMatchesTransformedVectors() {
+        val ink=Item(Tool.Pen,List(1000) { Pt((it%40)*10f,(it/40)*12f) })
+        val objects=listOf(ink,picture,stroke,ObjectTransform(degrees=25f).apply(picture))
+        val hull=groupHull(objects)
+        assertTrue(hull.size<20)
+        val frame=objects.bounds()!!
+        for(angle in listOf(0f,31f,-75f,90f,170f)) {
+            val t=ObjectTransform(frame.center,17f,29f,.65f,.65f,angle)
+            assertEquals(objects.map(t::apply).bounds(),t.frame(frame,hull))
+        }
+        val dots=listOf(ink.copy(pts=List(5) { Pt(3f,4f) }))
+        val t=ObjectTransform(degrees=35f)
+        assertEquals(dots.map(t::apply).bounds(),t.frame(dots.bounds()!!,groupHull(dots)))
+    }
+
+    @Test fun transparentGroupLayerFollowsPivotAndPreservesOffPageInk() = kotlinx.coroutines.runBlocking {
+        val density=Density(1f)
+        val measurer=TextMeasurer(createFontFamilyResolver(),density,LayoutDirection.Ltr)
+        val items=listOf(Item(Tool.Pen,listOf(Pt(-10f,40f)),width=12f))
+        val window=groupWindow(items.bounds()!!,1500)
+        val layer=TransformLayers(renderLayer(items,null,window,density,measurer) { null },window,groupHull(items))
+        val output=ImageBitmap(200,200)
+        val t=ObjectTransform(Pt(20f,60f),40f,80f,2f,2f,90f)
+        CanvasDrawScope().draw(density,LayoutDirection.Ltr,Canvas(output),Size(200f,200f)) {
+            drawGroup(layer,t)
+        }
+        val pixels=output.toPixelMap()
+        assertTrue(pixels[100,80].alpha>.9f)
+        assertEquals(0f,pixels[20,60].alpha)
+        val huge=groupWindow(SelectionFrame(-50000f,-70000f,85000f,95000f),1600)
+        assertTrue(huge.width in 1..2048 && huge.height in 1..2048)
+    }
+
+    @Test fun movingLargeSelectionPreservesOtherItemsAndUndo() {
+        val group=List(500) { stroke.copy(key=id()) }
+        with(editor(picture,*group.toTypedArray())) {
+            selected=group.map { it.key }.toSet()
+            val original=page
+            down(Offset(238f,215f))
+            move(Offset(280f,245f))
+            cancel()
+            assertEquals(original,page)
+            assertFalse(canUndo)
+            down(Offset(238f,215f))
+            move(Offset(280f,245f))
+            up()
+            assertEquals(picture,page.items.first())
+            assertEquals(group.map { it.moved(Pt(42f,30f)) },page.items.drop(1))
+            history(true)
+            assertEquals(original,page)
+            assertFalse(canUndo)
+        }
+    }
+
     @Test fun zoomedPdfPreviewKeepsTransparencyTextAndAxes() = kotlinx.coroutines.runBlocking {
         val density=Density(1f)
         val measurer=TextMeasurer(createFontFamilyResolver(),density,LayoutDirection.Ltr)

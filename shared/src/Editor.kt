@@ -185,7 +185,7 @@ class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage
         it.boxTool && it.tool!=Tool.Text && (!it.oriented || abs(it.localBox().x.x*it.localBox().x.y)<.0001f)
     }==true
     private fun beginGesture(p:Pt):Boolean {
-        val bounds=selection.bounds() ?: return false
+        val bounds=selectionBounds ?: return false
         val grip=bounds.handles(handleUnit,canStretch).entries
             .minByOrNull { it.value.distance(p) }?.takeIf { it.value.distance(p)<=18f*handleUnit }?.key
             ?: if(bounds.expand(8f*handleUnit).contains(p)) Grip.Move else return false
@@ -202,7 +202,10 @@ class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage
             else (limit/2-(start+end)/2)
         val shift=Pt(correction(frame.left,frame.right,WIDTH),correction(frame.top,frame.bottom,HEIGHT))
         val changed=items.associateBy { it.key }
-        styleSelected { changed.getValue(it.key).moved(shift) }
+        styleSelected {
+            val item=changed.getValue(it.key)
+            if(shift.x==0f && shift.y==0f) item else item.moved(shift)
+        }
     }
     private var anchor=Pt(0f,0f)
     private var actual=Tool.Pen
