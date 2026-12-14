@@ -41,6 +41,7 @@ private val tools=mapOf(
     fun Page.pdfId()=pdf?.let { "$it:$pdfIndex" }
     val visible by remember(e) { derivedStateOf { shown() } }
     val inkPages=remember(e) { mutableStateMapOf<String,Pair<Page,ImageBitmap>>() }
+    val zoomPreviews=rememberZoomPreviews(e,measurer,density)
     // Keep only nearby dense ink pages. Build off the UI thread, never rasterize
     // the document itself. Edited pages fall back to vectors immediately.
     val nearby=remember(visible,book) {
@@ -184,7 +185,8 @@ private val tools=mapOf(
         LaunchedEffect(tool,selected.isEmpty()) { optionsScroll.scrollTo(0) }
         Row(Modifier.fillMaxWidth().height(54.dp).horizontalScroll(optionsScroll).padding(horizontal=10.dp),verticalAlignment=Alignment.CenterVertically) {
             if(selected.isNotEmpty()) {
-                if(selection.singleOrNull()?.tool !in listOf(Tool.Axes,Tool.Table)) Text("Zaznaczono: ${selected.size}",color=Accent)
+                if(selection.singleOrNull()?.tool !in listOf(Tool.Axes,Tool.Table))
+                    Text(selected.size.toString(),Modifier.padding(horizontal=8.dp),color=Accent,fontWeight=FontWeight.Bold)
                 Btn(Icons.Rounded.ContentCopy,"Powiel") { duplicate() }
                 Btn(Icons.Rounded.DeleteOutline,"Usuń") { editSelected { null } }
                 if(selection.singleOrNull()?.tool in listOf(Tool.Axes,Tool.Table,Tool.Text)) Btn(Icons.Rounded.Tune,"Edytuj") {
@@ -192,7 +194,7 @@ private val tools=mapOf(
                 }
                 Btn(Icons.Rounded.Close,"Odznacz") { selected=emptySet(); multiPick=false }
             } else {
-                if(tool==Tool.Pen) PenMenu(e) else Text(tool.title,Modifier.padding(horizontal=10.dp),color=Accent,fontWeight=FontWeight.Bold,fontSize=14.sp)
+                if(tool==Tool.Pen) PenMenu(e)
                 if(tool==Tool.Axes || tool==Tool.Table) Btn(Icons.Rounded.Tune,"Parametry") { dialog="config" }
             }
             val focus=if(selected.isEmpty())tool else selection.singleOrNull()?.tool
@@ -219,9 +221,19 @@ private val tools=mapOf(
                             val pg=book.pages[n]
                             val live=n==index
                             val cached=inkPages[pg.key]
-                            if(cached?.first===pg && zoom<=1.05f &&
-                                (!live || (removed.isEmpty() && selected.isEmpty()))) {
+                            if(cached?.first===pg && (!live || (removed.isEmpty() && !transforming))) {
                                 drawImage(cached.second,dstSize=IntSize(WIDTH.toInt(),HEIGHT.toInt()))
+                                if(zoom>1.05f) {
+                                    val factor=scale*zoom
+                                    val origin=Offset(startX,shift.y+top(n)*factor)
+                                    val window=zoomWindow(origin,viewport,factor)
+                                    zoomPreviews.value.firstOrNull { it.page===pg && it.window==window }?.let { detail ->
+                                        val area=detail.window
+                                        scale(1f/area.scale,pivot=Offset.Zero) {
+                                            drawImage(detail.bitmap,Offset(area.x.toFloat(),area.y.toFloat()))
+                                        }
+                                    }
+                                }
                                 return@clipRect
                             }
                             paper(pg.paper)

@@ -8,6 +8,23 @@ import java.util.concurrent.TimeUnit
 import kotlin.test.*
 
 class PixelTests {
+    @Test fun zoomPreviewClipsBothPagesWithoutIncludingTheGap() {
+        val viewport=Offset(1000f,1000f)
+        val first=zoomWindow(Offset(0f,-2600f),viewport,2f)
+        val second=zoomWindow(Offset(0f,276f),viewport,2f)
+        assertEquals(ZoomWindow(2f,0,2600,1000,228),first)
+        assertEquals(ZoomWindow(2f,0,0,1000,724),second)
+        assertNull(zoomWindow(Offset(0f,-3000f),viewport,2f))
+        assertNull(zoomWindow(Offset.Zero,Offset.Zero,2f))
+    }
+
+    @Test fun zoomPreviewAtSixTimesZoomStaysWithinScreenBudget() {
+        assertEquals(ZoomWindow(9f,4000,6000,1600,2120),
+            zoomWindow(Offset(-4000f,-6000f),Offset(1600f,2120f),9f))
+        val large=assertNotNull(zoomWindow(Offset(-50.5f,-20.3f),Offset(5120f,2880f),9f))
+        assertEquals(ZoomWindow(4.5f,25,10,2561,1441),large)
+    }
+
     @Test fun colorsAreRememberedPerTool() {
         val store=Store(Files.createTempDirectory("colors").toFile())
         with(Editor(Computer(),Book("A"),store=store) {}) {

@@ -11,6 +11,8 @@ import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -18,15 +20,38 @@ import androidx.compose.ui.unit.*
 import kotlin.math.*
 import kotlinx.coroutines.*
 
+private fun polygonIcon(kind:PolygonKind):ImageVector {
+    if(kind==PolygonKind.Free) return Icons.Rounded.Polyline
+    val pts=kind.vertices(Pt(3f,3f),Pt(21f,21f))
+    return ImageVector.Builder(kind.name,24.dp,24.dp,24f,24f).apply {
+        path(stroke=SolidColor(Color.Black),strokeLineWidth=1.8f,strokeLineJoin=StrokeJoin.Round) {
+            moveTo(pts.first().x,pts.first().y)
+            pts.drop(1).forEach { lineTo(it.x,it.y) }
+            close()
+        }
+    }.build()
+}
+
 @Composable private fun Chip(label:String,active:Boolean=false,action:()->Unit) {
     Text(label,Modifier.padding(horizontal=2.dp).clip(round).background(if(active) Accent else Edge)
         .clickable(onClick=action).padding(horizontal=13.dp,vertical=10.dp),
         color=if(active) Back else Color(WHITE),fontWeight=FontWeight.SemiBold,fontSize=13.sp,maxLines=1)
 }
-@Composable private fun <T> Choices(current:T,options:List<T>,title:(T)->String,choose:(T)->Unit) {
+@Composable fun OptionMenu(icon:ImageVector,name:String,value:String="",open:()->Unit) {
+    Hint(name) {
+        Row(Modifier.height(42.dp).clip(round).background(Panel).clickable(onClick=open)
+            .padding(start=10.dp,end=5.dp),verticalAlignment=Alignment.CenterVertically) {
+            Icon(icon,name,tint=Accent,modifier=Modifier.size(21.dp))
+            if(value.isNotEmpty()) Text(value,Modifier.padding(start=5.dp),fontSize=13.sp,color=Accent)
+            Icon(Icons.Rounded.ExpandMore,null,tint=Faint,modifier=Modifier.size(16.dp))
+        }
+    }
+}
+@Composable private fun <T> Choices(current:T,options:List<T>,title:(T)->String,icon:ImageVector?=null,choose:(T)->Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        TextButton({ open=true }) {
+        if(icon!=null) OptionMenu(icon,title(current)) { open=true }
+        else TextButton({ open=true }) {
             Text(title(current),fontWeight=FontWeight.Bold)
             Icon(Icons.Rounded.ExpandMore,null,Modifier.size(18.dp))
         }
@@ -156,7 +181,7 @@ private fun number(v:Float)=v.toString().removeSuffix(".0")
 @Composable private fun CornerPicker(percent:Int,apply:(Int)->Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        Chip(if(percent==0)"Rogi" else "Rogi $percent%",percent>0) { open=true }
+        OptionMenu(Icons.Rounded.RoundedCorner,"Zaokrąglenie rogów","$percent%") { open=true }
         DropdownMenu(open,{ open=false },Modifier.background(Panel)) {
             var value by remember(percent) { mutableIntStateOf(percent) }
             Column(Modifier.width(305.dp).padding(horizontal=16.dp,vertical=8.dp)) {
@@ -187,19 +212,15 @@ private fun number(v:Float)=v.toString().removeSuffix(".0")
 @Composable private fun SelectionOptions(e:Editor) = with(e) {
     val picked=selection
     if(tool==Tool.Select) {
-        Chip(if(multiPick)"Gotowe" else "Wiele",multiPick) { multiPick=!multiPick }
+        Btn(if(multiPick)Icons.Rounded.Check else Icons.Rounded.LibraryAddCheck,
+            if(multiPick)"Zakończ wybieranie" else "Wybierz wiele",multiPick) { multiPick=!multiPick }
         if(multiPick) {
-            Text("Stuknij, aby dodać lub odjąć",Modifier.padding(start=8.dp),color=Faint,fontSize=13.sp)
             return@with
         }
     }
     var menu by remember { mutableStateOf(false) }
     Box {
-        TextButton({ menu=true }) {
-            Icon(Icons.Rounded.Transform,null,Modifier.size(19.dp))
-            Text(" Przekształć")
-            Icon(Icons.Rounded.ExpandMore,null,Modifier.size(16.dp))
-        }
+        OptionMenu(Icons.Rounded.Transform,"Przekształć") { menu=true }
         DropdownMenu(menu,{ menu=false },Modifier.background(Panel)) {
             val center=picked.bounds()?.center ?: Pt(0f,0f)
             fun apply(t:ObjectTransform) { applyTransform(t); menu=false }
@@ -225,8 +246,8 @@ private fun number(v:Float)=v.toString().removeSuffix(".0")
         fun adjustWidth(f:Float)=styleSelected {
             if(it.tool==Tool.Image || it.tool==Tool.Text) it else it.copy(width=(it.width*f).coerceIn(.5f,100f))
         }
-        Chip("Cieniej") { adjustWidth(.8f) }
-        Chip("Grubiej") { adjustWidth(1.25f) }
+        Btn(Icons.Rounded.Remove,"Cieńsza kreska") { adjustWidth(.8f) }
+        Btn(Icons.Rounded.Add,"Grubsza kreska") { adjustWidth(1.25f) }
     }
     val shapes=picked.filter { it.tool in listOf(Tool.Rect,Tool.Ellipse,Tool.Polygon) }
     if(shapes.isNotEmpty()) {
@@ -238,23 +259,26 @@ private fun number(v:Float)=v.toString().removeSuffix(".0")
     if(picked.any { it.tool!=Tool.Image }) InkColors(e)
 }
 @Composable private fun CropOptions(e:Editor) = with(e) {
-    Text("Przeciągnij krawędzie lub narożniki",Modifier.padding(horizontal=8.dp),color=Faint,fontSize=13.sp)
-    Chip("Cały obraz") { crop=FULL_CROP }
-    Chip("Anuluj") { cropKey=null }
-    Chip("Przytnij",true) { applyCrop() }
+    Btn(Icons.Rounded.AspectRatio,"Przywróć cały obraz") { crop=FULL_CROP }
+    Btn(Icons.Rounded.Close,"Anuluj kadrowanie") { cropKey=null }
+    Btn(Icons.Rounded.Check,"Przytnij",true) { applyCrop() }
 }
 @Composable fun ToolOptions(e:Editor,store:Store,message:(String)->Unit) = with(e) {
     if(cropping!=null) CropOptions(e)
     else if(selected.isNotEmpty()) SelectionOptions(e)
     else when(tool) {
         Tool.Erase -> {
-            Chip("Całe linie",!eraseArea) { eraseArea=false }
-            Chip("Obszar",eraseArea) { eraseArea=true }
-            Choices(eraseFilter,EraseFilter.entries,{ it.title }) { eraseFilter=it }
+            Btn(Icons.Rounded.Gesture,"Wymaż całe linie",!eraseArea) { eraseArea=false }
+            Btn(Icons.Rounded.Adjust,"Wymaż obszar",eraseArea) { eraseArea=true }
+            Choices(eraseFilter,EraseFilter.entries,{ it.title },when(eraseFilter) {
+                EraseFilter.All -> Icons.Rounded.FilterList
+                EraseFilter.Ink -> Icons.Rounded.Edit
+                EraseFilter.Marker -> Icons.Rounded.Brush
+                EraseFilter.Shapes -> Icons.Rounded.Category
+            }) { eraseFilter=it }
             listOf(5f,12f,24f,40f).forEach { r ->
                 Chip(number(r),eraserRadius==r) { eraserRadius=r }
             }
-            Text("Rozmiar gumki",Modifier.padding(start=10.dp),color=Faint,fontSize=13.sp)
         }
         Tool.Pan -> {
             for(p in listOf(100,125,150,200,300)) Chip("$p%",zoom==p/100f) {
@@ -262,22 +286,22 @@ private fun number(v:Float)=v.toString().removeSuffix(".0")
             }
         }
         Tool.Select -> {
-            Chip("Wiele",multiPick) { multiPick=!multiPick }
-            Chip("Cała strona") { selected=page.items.map { it.key }.toSet() }
-            Chip("Obrazy") { selected=page.items.filter { it.tool==Tool.Image }.map { it.key }.toSet() }
-            Chip("Pismo") { selected=page.items.filter { it.tool==Tool.Pen }.map { it.key }.toSet() }
-            Chip("Zakreślenia") { selected=page.items.filter { it.tool==Tool.Marker }.map { it.key }.toSet() }
+            Btn(Icons.Rounded.LibraryAddCheck,"Wybierz wiele",multiPick) { multiPick=!multiPick }
+            Btn(Icons.Rounded.SelectAll,"Zaznacz całą stronę") { selected=page.items.map { it.key }.toSet() }
+            Btn(Icons.Rounded.Image,"Zaznacz obrazy") { selected=page.items.filter { it.tool==Tool.Image }.map { it.key }.toSet() }
+            Btn(Icons.Rounded.Edit,"Zaznacz pismo") { selected=page.items.filter { it.tool==Tool.Pen }.map { it.key }.toSet() }
+            Btn(Icons.Rounded.Brush,"Zaznacz zakreślenia") { selected=page.items.filter { it.tool==Tool.Marker }.map { it.key }.toSet() }
         }
         else -> {
             if(tool==Tool.Rect) CornerPicker(rectCorners) { rectCorners=it }
             when(tool) {
                 Tool.Polygon -> {
-                    Choices(polygon,PolygonKind.entries,{ it.title }) { if(it!=polygon) { cancel(); polygon=it } }
+                    Choices(polygon,PolygonKind.entries,{ it.title },remember(polygon) { polygonIcon(polygon) }) { if(it!=polygon) { cancel(); polygon=it } }
                     if(polygon==PolygonKind.Free) Btn(Icons.Rounded.Check,"Zamknij",enabled=(draft?.pts?.size ?: 0)>=3) { finishPolygon() }
                 }
-                Tool.Marker -> Chip(if(straightMarker)"Prosta" else "Odręcznie",straightMarker) { straightMarker=!straightMarker }
-                Tool.Line,Tool.Arrow -> Chip("Kąt 45°",angleLock) { angleLock=!angleLock }
-                Tool.Rect,Tool.Ellipse -> Chip(if(tool==Tool.Rect)"Kwadrat" else "Koło",equalSides) { equalSides=!equalSides }
+                Tool.Marker -> Btn(Icons.Rounded.Straighten,"Proste zakreślenie",straightMarker) { straightMarker=!straightMarker }
+                Tool.Line,Tool.Arrow -> Btn(Icons.Rounded.Architecture,"Blokada kąta co 45°",angleLock) { angleLock=!angleLock }
+                Tool.Rect,Tool.Ellipse -> Btn(Icons.Rounded.Lock,if(tool==Tool.Rect)"Kwadrat" else "Koło",equalSides) { equalSides=!equalSides }
                 else -> Unit
             }
             if(tool in listOf(Tool.Rect,Tool.Ellipse,Tool.Polygon,Tool.Line,Tool.Arrow))

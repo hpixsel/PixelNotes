@@ -29,9 +29,16 @@ val Edge=Color(0xff303847)
 val Violet=Color(VIOLET)
 val round=RoundedCornerShape(14.dp)
 val palette=listOf(WHITE,MINT,VIOLET,GOLD,BLUE,CORAL)
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable fun Hint(name:String,content:@Composable ()->Unit) {
+    TooltipBox(positionProvider=TooltipDefaults.rememberPlainTooltipPositionProvider(),
+        tooltip={ PlainTooltip { Text(name) } },state=rememberTooltipState(),content=content)
+}
 @Composable fun Btn(icon:androidx.compose.ui.graphics.vector.ImageVector,name:String,active:Boolean=false,enabled:Boolean=true,action:()->Unit) {
-    IconButton(onClick=action,enabled=enabled,modifier=Modifier.size(42.dp).clip(round).background(if(active) Accent else Color.Transparent)) {
-        Icon(icon,name,tint=if(!enabled) Edge else if(active) Back else Color(WHITE),modifier=Modifier.size(21.dp))
+    Hint(name) {
+        IconButton(onClick=action,enabled=enabled,modifier=Modifier.size(42.dp).clip(round).background(if(active) Accent else Color.Transparent)) {
+            Icon(icon,name,tint=if(!enabled) Edge else if(active) Back else Color(WHITE),modifier=Modifier.size(21.dp))
+        }
     }
 }
 @Composable fun modal(title:String,close:()->Unit,ok:String="Gotowe",valid:Boolean=true,apply:()->Unit=close,body:@Composable ColumnScope.()->Unit) {

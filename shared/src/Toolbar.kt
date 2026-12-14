@@ -84,10 +84,12 @@ private fun Editor.useInk(v:Long) {
 }
 @Composable fun PenMenu(e:Editor) {
     Box {
-        TextButton({ e.dialog="nib" }) {
-            Text(e.nib.title,fontWeight=FontWeight.Bold)
-            Icon(Icons.Rounded.ExpandMore,"Pisaki",modifier=Modifier.size(18.dp))
-        }
+        OptionMenu(when(e.nib) {
+            Nib.Pressure -> Icons.Rounded.Draw
+            Nib.Mono -> Icons.Rounded.Edit
+            Nib.Pencil -> Icons.Rounded.ModeEditOutline
+            Nib.Brush -> Icons.Rounded.Brush
+        },e.nib.title) { e.dialog="nib" }
         DropdownMenu(e.dialog=="nib",{ e.dialog="" },modifier=Modifier.background(Panel)) {
             Nib.entries.forEach { n ->
                 DropdownMenuItem(text={
@@ -108,10 +110,17 @@ private fun Editor.useInk(v:Long) {
     val c=e.selection.singleOrNull()?.config ?: if(table)e.table else e.axes
     for(horizontal in listOf(true,false)) {
         val n=if(table) { if(horizontal)c.xmax else c.ymax } else if(horizontal)c.dx else c.dy
-        val label=if(table) { if(horizontal)"Kol." else "Wiersze" } else if(horizontal)"Krok X" else "Krok Y"
+        val label=if(table) { if(horizontal)"liczbę kolumn" else "liczbę wierszy" } else if(horizontal)"krok X" else "krok Y"
+        val icon=if(table) { if(horizontal)Icons.Rounded.ViewColumn else Icons.Rounded.TableRows }
+            else if(horizontal)Icons.Rounded.SwapHoriz else Icons.Rounded.SwapVert
         Row(Modifier.padding(end=6.dp).clip(round).background(Panel),verticalAlignment=Alignment.CenterVertically) {
             Btn(Icons.Rounded.Remove,"Zmniejsz $label",enabled=n>1) { e.adjust(horizontal,-1) }
-            Text("$label  $n",color=Accent,fontSize=13.sp,fontWeight=FontWeight.Bold,modifier=Modifier.clickable { e.dialog="config" })
+            Hint("Ustaw $label") {
+                Row(Modifier.height(42.dp).clickable { e.dialog="config" },verticalAlignment=Alignment.CenterVertically) {
+                    Icon(icon,"Ustaw $label",Modifier.size(18.dp),tint=Accent)
+                    Text(n.toString(),Modifier.padding(start=5.dp),color=Accent,fontSize=13.sp,fontWeight=FontWeight.Bold)
+                }
+            }
             Btn(Icons.Rounded.Add,"Zwiększ $label",enabled=n<(if(table)30 else 10000)) { e.adjust(horizontal,1) }
         }
     }
