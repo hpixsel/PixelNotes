@@ -269,8 +269,9 @@ private fun number(v:Float)=v.toString().removeSuffix(".0")
     else when(tool) {
         Tool.Erase -> {
             Btn(Icons.Rounded.Gesture,"Wymaż całe linie",!eraseArea) { eraseArea=false }
-            Btn(Icons.Rounded.Adjust,"Wymaż obszar",eraseArea) { eraseArea=true }
-            Choices(eraseFilter,EraseFilter.entries,{ it.title },when(eraseFilter) {
+            Btn(Icons.Rounded.Adjust,"Wymaż obszar",eraseArea) { eraseArea=true; if(eraseFilter==EraseFilter.Shapes) eraseFilter=EraseFilter.All }
+            // The area eraser only cuts handwriting and highlighter strokes.
+            Choices(eraseFilter,EraseFilter.entries.filter { !eraseArea || it!=EraseFilter.Shapes },{ it.title },when(eraseFilter) {
                 EraseFilter.All -> Icons.Rounded.FilterList
                 EraseFilter.Ink -> Icons.Rounded.Edit
                 EraseFilter.Marker -> Icons.Rounded.Brush

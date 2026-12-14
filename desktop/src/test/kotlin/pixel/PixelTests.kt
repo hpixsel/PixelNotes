@@ -241,6 +241,21 @@ class PixelTests {
             insert(listOf(Page())); assertFalse(canUndo)
         }
     }
+    @Test fun pageChangesKeepEditorStateConsistent() {
+        val seen=mutableListOf<String>()
+        val image=Item(Tool.Image,listOf(Pt(0f,0f),Pt(100f,100f)),text="x")
+        val pages=listOf(Page(items=listOf(image),section="W"),Page(section="W"),Page(section="W"))
+        with(Editor(Computer(),Book("B",pages=pages),null,{ seen+=it }) {}) {
+            selected=setOf(image.key); startCrop(); assertNotNull(cropping)
+            go(1); assertNull(cropKey)
+            // Deleting a page records the page now shown as the last viewed one.
+            deletePage(); assertEquals(0,index); assertEquals(pages[0].key,seen.last())
+            // Undo brings back content but keeps the tab's current name.
+            change(page.copy(items=page.items+Item(Tool.Pen,listOf(Pt(1f,1f),Pt(2f,2f)))))
+            renameSection("Wykłady"); history(true)
+            assertEquals("Wykłady",page.section); assertEquals(listOf(image),page.items)
+        }
+    }
     @Test fun sections() {
         val editor=Editor(Computer(),Book("T",pages=listOf(Page(section="W"),Page(section="C"),Page(section="W")))) {}
         with(editor) {

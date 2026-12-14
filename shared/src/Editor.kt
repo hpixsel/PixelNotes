@@ -109,7 +109,7 @@ class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage
     private fun clampY(y:Float)=y.coerceIn(min(0f,viewport.y-stack*scale*zoom-40),0f)
     private fun select(i:Int) {
         if(i==index) return
-        cancel(); selected=emptySet()
+        cancel(); selected=emptySet(); cropKey=null
         val wasPdf=page.pdf!=null
         index=i
         if(wasPdf && page.pdf==null && ink==0xff202634L) inkState=WHITE
@@ -136,10 +136,10 @@ class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage
         if(own.size<2) return
         val gone=index
         val target=own.getOrNull(own.indexOf(gone)-1) ?: own[1]
+        go(target)
         update(book.copy(pages=book.pages.filterIndexed { i,_ -> i!=gone }))
-        val next=if(target>gone) target-1 else target
-        index=next
-        go(next)
+        if(target>gone) index=target-1
+        shift=Offset(shift.x,clampY(-top(index)*scale*zoom))
     }
     fun renameSection(name:String) {
         val old=page.section
@@ -242,7 +242,7 @@ class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage
         if(src.isEmpty()) return
         push(if(back) redo else undo,page)
         cancel(); selected=emptySet()
-        replace(src.removeAt(src.lastIndex))
+        replace(src.removeAt(src.lastIndex).copy(section=page.section))
     }
     fun go(i:Int) {
         addedPage=null
@@ -315,7 +315,7 @@ class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage
     }
 
     fun down(o:Offset,pressure:Float=1f,erase:Boolean=false) {
-        if(cropKey!=null) {
+        if(cropping!=null) {
             val f=cropPoint(o) ?: return
             val box=cropping!!.let { it.copy(pts=it.corners()).localBox() }
             val reach=22f*handleUnit
@@ -386,7 +386,7 @@ class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage
     }
     private var lastPan=Offset.Zero
     fun move(o:Offset,pressure:Float=1f) {
-        if(cropKey!=null) {
+        if(cropping!=null) {
             val f=cropPoint(o) ?: return
             cropGrab?.let { crop=crop.dragCrop(it,f-cropFrom); cropFrom=f }
             return
@@ -417,7 +417,7 @@ class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage
         }
     }
     fun up() {
-        if(cropKey!=null) { cropGrab=null; return }
+        if(cropping!=null) { cropGrab=null; return }
         if(gesture!=null) {
             preview?.let(::applyTransform)
         } else if(removed.isNotEmpty()) change(page.copy(items=page.items.flatMap { if(it.key in removed) pieces[it.key].orEmpty() else listOf(it) }))

@@ -312,11 +312,13 @@ class MainActivity:ComponentActivity(),Platform {
                         if(editor.pull==1f && before<1f) window.decorView.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
                     }
                 }
+                val pages=editor.book.pages.size
                 if(action==MotionEvent.ACTION_UP && from!=null) {
                     editor.finishPull()
                     pullStart=null
                 }
-                if(action==MotionEvent.ACTION_UP && !pinched && editor.pull==0f) {
+                // A pull gesture adds a page; flinging after it would leave the new page and its undo.
+                if(action==MotionEvent.ACTION_UP && !pinched && editor.book.pages.size==pages) {
                     velocity.computeCurrentVelocity(1000)
                     var v=Offset(velocity.xVelocity,velocity.yVelocity)
                     // Momentum scroll: decay the release velocity until it is too slow to see.

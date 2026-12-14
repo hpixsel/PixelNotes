@@ -357,7 +357,7 @@ private val tools=mapOf(
             var name by remember { mutableStateOf(if(adding)"" else page.section) }
             val clean=name.trim()
             modal(if(adding)"Nowa zakładka" else "Zakładka",close,if(adding)"Dodaj" else "Zmień nazwę",
-                clean.isNotEmpty() && (clean==page.section || clean !in sections),{
+                clean.isNotEmpty() && (!adding && clean==page.section || clean !in sections),{
                 if(adding) addSection(clean) else renameSection(clean)
                 close()
             }) {
