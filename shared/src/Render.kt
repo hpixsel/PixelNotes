@@ -10,10 +10,26 @@ import kotlin.math.*
 val PaperColor=Color(0xff171c24)
 val Accent=Color(MINT)
 fun Pt.offset()=Offset(x,y)
-// Text and axes use the UI's text measurer. Other objects, including embedded
-// images, can be painted in document order on the preview worker.
-internal fun Page.canPreviewInk() = pdf==null && items.size>=100 &&
-    items.none { it.tool==Tool.Text || it.tool==Tool.Axes }
+// A short object list can still contain thousands of brush samples or
+// more photos than the editor can keep decoded at once.
+internal const val DECODED_IMAGES=3
+internal fun Page.canPreviewInk():Boolean {
+    if(items.size>=100) return true
+    var samples=0
+    var images=0
+    for(item in items) {
+        when(item.tool) {
+            Tool.Image -> if(++images>DECODED_IMAGES) return true
+            Tool.Pen -> samples+=item.pts.size * (if(item.nib==Nib.Pencil) 12 else 1)
+            Tool.Marker,Tool.Polygon -> samples+=item.pts.size
+            Tool.Axes -> samples+=400
+            Tool.Text -> samples+=100
+            else -> Unit
+        }
+        if(samples>=2000) return true
+    }
+    return false
+}
 
 fun DrawScope.paper(p:Paper) {
     drawRect(PaperColor, size=Size(WIDTH,HEIGHT))

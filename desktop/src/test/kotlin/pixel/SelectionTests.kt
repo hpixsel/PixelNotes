@@ -11,6 +11,34 @@ import androidx.compose.ui.unit.LayoutDirection
 import kotlin.test.*
 
 class SelectionTests {
+    @Test fun zoomedPdfPreviewKeepsTransparencyTextAndAxes() = kotlinx.coroutines.runBlocking {
+        val density=Density(1f)
+        val measurer=TextMeasurer(createFontFamilyResolver(),density,LayoutDirection.Ltr)
+        val items=listOf(
+            Item(Tool.Text,listOf(Pt(120f,110f)),text="Test",width=18f),
+            Item(Tool.Axes,listOf(Pt(120f,160f),Pt(280f,260f))),
+            Item(Tool.Marker,listOf(Pt(120f,290f),Pt(280f,290f)),width=8f))
+        val page=Page(items,pdf="a".repeat(64))
+        val pixels=renderPreview(page,ZoomWindow(2f,200,200,400,400),density,measurer) { null }.toPixelMap()
+        assertEquals(0f,pixels[5,5].alpha)
+        assertTrue((20..80).any { y -> (40..160).any { x -> pixels[x,y].alpha>0f } })
+        assertTrue(pixels[200,220].alpha>0f)
+        assertEquals(.36f,pixels[200,380].alpha,.01f)
+    }
+
+    @Test fun selectionFrameTracksEditsAndUndo() {
+        with(editor(picture)) {
+            val before=selectionBounds!!
+            styleSelected { it.moved(Pt(50f,0f)) }
+            assertEquals(before.left+50f,selectionBounds!!.left)
+            history(true)
+            selected=setOf(picture.key)
+            assertEquals(before,selectionBounds)
+            selected=emptySet()
+            assertNull(selectionBounds)
+        }
+    }
+
     @Test fun rotatedAndMirroredBitmapSurvivesPngExport() {
         val platform=Computer()
         val density=Density(1f)

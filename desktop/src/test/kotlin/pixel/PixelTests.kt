@@ -154,10 +154,20 @@ class PixelTests {
         val page=Page(listOf(image)+strokes+image.copy(key=id()))
         assertTrue(page.canPreviewInk())
         assertTrue(page.copy(items=page.items+image.copy(tool=Tool.Table)).canPreviewInk())
-        assertFalse(page.copy(pdf="a".repeat(64)).canPreviewInk())
+        assertTrue(page.copy(pdf="a".repeat(64)).canPreviewInk())
         for(tool in listOf(Tool.Text,Tool.Axes))
-            assertFalse(page.copy(items=strokes+image.copy(tool=tool)).canPreviewInk())
+            assertTrue(page.copy(items=strokes+image.copy(tool=tool)).canPreviewInk())
     }
+    @Test fun previewCostIncludesLongStrokesAndPhotoWorkingSet() {
+        val pen=Item(Tool.Pen,List(300) { Pt(it.toFloat(),5f) })
+        assertFalse(Page(listOf(pen)).canPreviewInk())
+        assertTrue(Page(listOf(pen.copy(nib=Nib.Pencil))).canPreviewInk())
+        assertTrue(Page(List(7) { pen.copy(key=id()) }).canPreviewInk())
+        val photos=List(4) { imageItem(byteArrayOf(it.toByte()),2f) }
+        assertFalse(Page(photos.take(3)).canPreviewInk())
+        assertTrue(Page(photos).canPreviewInk())
+    }
+
     @Test fun sampleRoundTrip() {
         assertEquals(samples(),decode(samples().bytes()))
         assertEquals(3,merge(samples(),samples()).books.size)

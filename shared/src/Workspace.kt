@@ -41,7 +41,10 @@ private val tools=mapOf(
     fun Page.pdfId()=pdf?.let { "$it:$pdfIndex" }
     val visible by remember(e) { derivedStateOf { shown() } }
     val inkPages=remember(e) { mutableStateMapOf<String,Pair<Page,ImageBitmap>>() }
-    val zoomPreviews=rememberZoomPreviews(e,measurer,density)
+    // TextMeasurer owns a mutable layout cache. Never share it between the
+    // live canvas, the page worker and the independent zoom worker.
+    val pageMeasurer=rememberTextMeasurer(100)
+    val zoomPreviews=rememberZoomPreviews(e,rememberTextMeasurer(100),density)
     // Keep only nearby dense ink pages. Build off the UI thread, never rasterize
     // the document itself. Edited pages fall back to vectors immediately.
     val nearby=remember(visible,book) {
@@ -51,22 +54,15 @@ private val tools=mapOf(
             .filter { it.canPreviewInk() }
     }
     val previewWidth=(WIDTH*scale).toInt().coerceIn(800,1600)
-    LaunchedEffect(nearby,previewWidth) {
+    LaunchedEffect(nearby,previewWidth,pageMeasurer) {
         inkPages.keys.filter { key -> nearby.none { it.key==key } }.forEach { inkPages.remove(it) }
         for(pg in nearby) {
             val cached=inkPages[pg.key]
             if(cached?.first===pg && cached.second.width==previewWidth) continue
             val bitmap=withContext(Dispatchers.Default) {
-                val h=(previewWidth*HEIGHT/WIDTH).toInt()
-                val result=ImageBitmap(previewWidth,h)
-                CanvasDrawScope().draw(density,LayoutDirection.Ltr,Canvas(result),Size(previewWidth.toFloat(),h.toFloat())) {
-                    scale(previewWidth/WIDTH,h/HEIGHT,pivot=Offset.Zero) {
-                        paper(pg.paper)
-                        pg.items.forEach { paint(it,measurer,::image) }
-                    }
-                }
-                result.prepareToDraw()
-                result
+                val factor=previewWidth/WIDTH
+                val window=ZoomWindow(factor,0,0,previewWidth,kotlin.math.ceil(HEIGHT*factor).toInt())
+                renderPreview(pg,window,density,pageMeasurer,::image)
             }
             inkPages[pg.key]=pg to bitmap
         }
@@ -222,7 +218,10 @@ private val tools=mapOf(
                             val live=n==index
                             val cached=inkPages[pg.key]
                             if(cached?.first===pg && (!live || (removed.isEmpty() && !transforming))) {
-                                drawImage(cached.second,dstSize=IntSize(WIDTH.toInt(),HEIGHT.toInt()))
+                                if(pg.pdf!=null) {
+                                    paper(pg.paper)
+                                    pdfLayer(pg)
+                                }
                                 if(zoom>1.05f) {
                                     val factor=scale*zoom
                                     val origin=Offset(startX,shift.y+top(n)*factor)
@@ -232,8 +231,12 @@ private val tools=mapOf(
                                         scale(1f/area.scale,pivot=Offset.Zero) {
                                             drawImage(detail.bitmap,Offset(area.x.toFloat(),area.y.toFloat()))
                                         }
+                                        // Draw exactly one layer, including translucent highlighter strokes.
+                                        return@clipRect
                                     }
                                 }
+                                val unitsPerPixel=WIDTH/cached.second.width
+                                scale(unitsPerPixel,pivot=Offset.Zero) { drawImage(cached.second) }
                                 return@clipRect
                             }
                             paper(pg.paper)
@@ -281,7 +284,7 @@ private val tools=mapOf(
                                 val items=selection
                                 val shown=if(transform==null) items else items.map(transform::apply)
                                 if(transform!=null) shown.forEach { paint(it,measurer,::image) }
-                                shown.bounds()?.let {
+                                (if(transform==null) selectionBounds else shown.bounds())?.let {
                                     if(multiPick) {
                                         for(obj in items) drawRect(Accent,Offset(obj.left-3,obj.top-3),
                                             Size(obj.right-obj.left+6,obj.bottom-obj.top+6),style=Stroke(2f*handleUnit))

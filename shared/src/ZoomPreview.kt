@@ -27,6 +27,29 @@ internal fun zoomWindow(origin:Offset,viewport:Offset,pixelsPerUnit:Float):ZoomW
 
 internal class ZoomPreview(val page:Page,val window:ZoomWindow,val bitmap:ImageBitmap)
 
+// The PDF is loaded independently. Leave the annotation layer transparent
+// so it works before and after the background arrives.
+internal suspend fun renderPreview(pg:Page,window:ZoomWindow,density:Density,
+    measurer:TextMeasurer,image:(String)->ImageBitmap?):ImageBitmap {
+    val bitmap=ImageBitmap(window.width,window.height)
+    val job=currentCoroutineContext()
+    CanvasDrawScope().draw(density,LayoutDirection.Ltr,Canvas(bitmap),
+        Size(window.width.toFloat(),window.height.toFloat())) {
+        withTransform({
+            translate(-window.x.toFloat(),-window.y.toFloat())
+            scale(window.scale,window.scale,Offset.Zero)
+        }) {
+            if(pg.pdf==null) paper(pg.paper)
+            pg.items.forEach {
+                job.ensureActive()
+                paint(it,measurer,image)
+            }
+        }
+    }
+    bitmap.prepareToDraw()
+    return bitmap
+}
+
 @Composable
 internal fun rememberZoomPreviews(editor:Editor,measurer:TextMeasurer,density:Density):State<List<ZoomPreview>> {
     val result=remember(editor) { mutableStateOf(emptyList<ZoomPreview>()) }
@@ -50,23 +73,7 @@ internal fun rememberZoomPreviews(editor:Editor,measurer:TextMeasurer,density:De
             result.value=withContext(Dispatchers.Default) {
                 windows.mapNotNull { (pg,window) ->
                     if(!pg.canPreviewInk()) return@mapNotNull null
-                    val bitmap=ImageBitmap(window.width,window.height)
-                    val job=currentCoroutineContext()
-                    CanvasDrawScope().draw(density,LayoutDirection.Ltr,Canvas(bitmap),
-                        Size(window.width.toFloat(),window.height.toFloat())) {
-                        withTransform({
-                            translate(-window.x.toFloat(),-window.y.toFloat())
-                            scale(window.scale,window.scale,Offset.Zero)
-                        }) {
-                            paper(pg.paper)
-                            pg.items.forEach {
-                                job.ensureActive()
-                                paint(it,measurer,editor::image)
-                            }
-                        }
-                    }
-                    bitmap.prepareToDraw()
-                    ZoomPreview(pg,window,bitmap)
+                    ZoomPreview(pg,window,renderPreview(pg,window,density,measurer,editor::image))
                 }
             }
         }
