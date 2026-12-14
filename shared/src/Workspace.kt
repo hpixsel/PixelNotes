@@ -242,26 +242,32 @@ private val tools=mapOf(
                             val pg=book.pages[n]
                             val live=n==index
                             val cached=inkPages[pg.key]
-                            if(cached?.first===pg && (!live || (removed.isEmpty() && !transforming))) {
+                            // A freshly written stroke keeps the page texture and draws on top until the
+                            // texture is rebuilt; switching to vectors and back made the page blink.
+                            val added=cached?.let { appended(it.first,pg) }
+                            if(cached!=null && added!=null && (!live || (removed.isEmpty() && !transforming))) {
                                 if(pg.pdf!=null) {
                                     paper(pg.paper)
                                     pdfLayer(pg)
                                 }
-                                if(zoom>1.05f) {
+                                var extra=added
+                                val detail=if(zoom>1.05f) {
                                     val factor=scale*zoom
                                     val origin=Offset(startX,shift.y+top(n)*factor)
                                     val window=zoomWindow(origin,viewport,factor)
-                                    zoomPreviews.value.firstOrNull { it.page===pg && it.window==window }?.let { detail ->
-                                        val area=detail.window
-                                        scale(1f/area.scale,pivot=Offset.Zero) {
-                                            drawImage(detail.bitmap,Offset(area.x.toFloat(),area.y.toFloat()))
-                                        }
-                                        // Draw exactly one layer, including translucent highlighter strokes.
-                                        return@clipRect
+                                    zoomPreviews.value.firstNotNullOfOrNull { z -> if(z.window==window && z.page.key==pg.key) appended(z.page,pg)?.let { z to it } else null }
+                                } else null
+                                if(detail!=null) {
+                                    val area=detail.first.window
+                                    scale(1f/area.scale,pivot=Offset.Zero) {
+                                        drawImage(detail.first.bitmap,Offset(area.x.toFloat(),area.y.toFloat()))
                                     }
+                                    extra=detail.second
+                                } else {
+                                    val unitsPerPixel=WIDTH/cached.second.width
+                                    scale(unitsPerPixel,pivot=Offset.Zero) { drawImage(cached.second) }
                                 }
-                                val unitsPerPixel=WIDTH/cached.second.width
-                                scale(unitsPerPixel,pivot=Offset.Zero) { drawImage(cached.second) }
+                                extra.forEach { paint(it,measurer,::image) }
                                 return@clipRect
                             }
                             paper(pg.paper)
@@ -505,6 +511,14 @@ private val tools=mapOf(
             Text("${own.indexOf(e.index)+1} / ${own.size}",color=Accent,fontWeight=FontWeight.Bold,fontSize=13.sp)
         }
     }
+}
+
+/** Items added to [now] since [old] was rendered, or null when anything else on the page changed. */
+internal fun appended(old:Page,now:Page):List<Item>? {
+    if(old===now) return emptyList()
+    if(now.items.size<old.items.size || old.copy(items=now.items)!=now) return null
+    for(i in old.items.indices) if(old.items[i]!==now.items[i]) return null
+    return now.items.subList(old.items.size,now.items.size)
 }
 
 /** The open editor, for keyboard shortcuts on desktop. */

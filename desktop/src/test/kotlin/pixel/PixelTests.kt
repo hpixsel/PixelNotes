@@ -308,6 +308,16 @@ class PixelTests {
             transform(Offset.Zero,Offset.Zero,.1f); assertEquals(.5f,zoom)
         }
     }
+    @Test fun newStrokesReuseThePageTexture() {
+        val a=Item(Tool.Pen,listOf(Pt(0f,0f),Pt(1f,1f)))
+        val b=Item(Tool.Pen,listOf(Pt(2f,2f),Pt(3f,3f)))
+        val page=Page(items=listOf(a))
+        assertEquals(emptyList(),appended(page,page))
+        assertEquals(listOf(b),appended(page,page.copy(items=page.items+b)))
+        assertNull(appended(page,page.copy(items=listOf(a.moved(Pt(1f,0f))))))
+        assertNull(appended(page,page.copy(items=listOf(a,b),paper=Paper.Grid)))
+        assertNull(appended(page.copy(items=listOf(a,b)),page))
+    }
     @Test fun scribbleDeletesOnlyWhatItCovers() {
         val word=Item(Tool.Pen,(0..20).map { Pt(100f+it*5f,200f+(if(it%2==0)0f else 10f)) })
         val far=Item(Tool.Pen,listOf(Pt(500f,500f),Pt(560f,520f)))
