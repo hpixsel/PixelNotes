@@ -362,13 +362,14 @@ class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage
     val startX get()=(viewport.x-WIDTH*scale*zoom)/2+shift.x
     // The tool to return to after a finger tap picked an object for editing.
     private var backTool:Tool?=null
-    /** A finger tap on an object selects it for editing; tapping empty paper afterwards returns to the previous tool. */
+    /** A finger tap on a shape, picture, chart or table selects it for editing; tapping empty paper afterwards returns to the previous tool. */
     fun tap(o:Offset):Boolean {
         if(tool==Tool.Select || cropping!=null) return false
         select(at(o.y))
         val p=raw(o)
-        // Skip full-page pictures such as imported PDF pages: a tap there should not grab the whole page.
-        val hit=page.items.lastOrNull { it.hit(p,12f/zoom+it.width/2) &&
+        // Fingers pick only objects: writing, highlights and typed text stay put, and so do
+        // full-page pictures such as imported PDF pages.
+        val hit=page.items.lastOrNull { it.tool !in listOf(Tool.Pen,Tool.Marker,Tool.Text) && it.hit(p,12f/zoom+it.width/2) &&
             !(it.tool==Tool.Image && (it.right-it.left)*(it.bottom-it.top)>WIDTH*HEIGHT*.6f) } ?: return false
         val back=tool
         choose(Tool.Select)

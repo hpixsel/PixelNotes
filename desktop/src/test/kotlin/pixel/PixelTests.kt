@@ -301,6 +301,7 @@ class PixelTests {
             assertEquals(setOf(line.key),selected)
             choose(Tool.Pen)
             assertFalse(tap(screen(Pt(800f,1000f))))
+            assertFalse(tap(screen(Pt(250f,100f)))); assertEquals(Tool.Pen,tool)
             assertTrue(tap(screen(Pt(600f,600f)))); assertEquals(Tool.Select,tool); assertEquals(setOf(rect.key),selected)
             // Tapping empty paper puts the pen back.
             down(screen(Pt(800f,1000f))); up(); assertEquals(Tool.Pen,tool)
