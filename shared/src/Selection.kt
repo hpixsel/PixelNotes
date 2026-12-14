@@ -197,6 +197,38 @@ fun Item.fitAxes(anchor:Pt,toward:Pt,base:Config=config,cell:Float=AXIS_CELL):It
     return copy(pts=listOf(Pt(min(ax,bx),min(ay,by)),Pt(max(ax,bx),max(ay,by))),config=if(next.valid()) next else config)
 }
 
+private fun Item.axesFrame()=if(oriented) localBox() else LocalBox(Pt(left,top),Pt(1f,0f),Pt(0f,1f),right-left,bottom-top)
+/** Grips on axes: the origin, then the first tick of the x and the y axis. */
+fun Item.axesHandles():List<Pt> = with(config) {
+    val b=axesFrame()
+    val ox=b.w*-xmin/(xmax-xmin); val oy=b.h-b.h*-ymin/(ymax-ymin)
+    val ux=b.w*dx/(xmax-xmin)*(if(xmax>=dx) 1 else -1)
+    val uy=b.h*dy/(ymax-ymin)*(if(ymax>=dy) 1 else -1)
+    listOf(Pt(ox,oy),Pt(ox+ux,oy),Pt(ox,oy-uy)).map(b::world)
+}
+/** Axes with grip [part] dragged to [p]: the origin moves by whole units; a first tick sets the unit length and the range follows. */
+fun Item.dragAxes(part:Int,p:Pt,snap:Boolean):Item = with(config) {
+    val b=axesFrame(); val q=b.local(p)
+    val sx=xmax-xmin; val sy=ymax-ymin
+    val ox=b.w*-xmin/sx; val oy=b.h-b.h*-ymin/sy
+    fun rescale(dist:Float,len:Float,lo:Int,span:Int,step:Int):Pair<Int,Int> {
+        val d=(if(snap) round(dist/24f)*24f else dist).coerceAtLeast(8f)
+        val n=round(len*step/d).toInt().coerceIn(1,60*step)
+        val below=round(n*(-lo).toFloat()/span).toInt().coerceIn(0,n)
+        return -below to n-below
+    }
+    val next=when(part) {
+        0 -> {
+            val kx=round(q.x/b.w*sx).toInt().coerceIn(0,sx)
+            val ky=round((b.h-q.y)/b.h*sy).toInt().coerceIn(0,sy)
+            copy(xmin=-kx,xmax=sx-kx,ymin=-ky,ymax=sy-ky)
+        }
+        1 -> rescale(abs(q.x-ox),b.w,xmin,sx,dx).let { (lo,hi) -> copy(xmin=lo,xmax=hi) }
+        else -> rescale(abs(q.y-oy),b.h,ymin,sy,dy).let { (lo,hi) -> copy(ymin=lo,ymax=hi) }
+    }
+    if(next.valid()) this@dragAxes.copy(config=next) else this@dragAxes
+}
+
 /** Items a pen scribble scratches out: the stroke must zigzag at least five times and mostly cover what it deletes. */
 fun scribbled(stroke:List<Pt>,items:List<Item>):List<Item> {
     if(stroke.size<12) return emptyList()

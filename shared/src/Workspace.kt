@@ -347,6 +347,12 @@ private val tools=mapOf(
                                     }
                                     else if(tool==Tool.Select) selectionHandles(frame,handleUnit,canStretch)
                                     else drawRect(Accent,Offset(frame.left,frame.top),Size(frame.width,frame.height),style=Stroke(2f))
+                                    if(!multiPick && (tool==Tool.Select || tool==Tool.Axes)) {
+                                        items.singleOrNull()?.takeIf { it.tool==Tool.Axes && transform==null }?.axesHandles()?.forEachIndexed { i,h ->
+                                            drawCircle(Accent,(if(i==0) 7f else 5.5f)*handleUnit,Offset(h.x,h.y))
+                                            drawCircle(Back,(if(i==0) 3.5f else 2.5f)*handleUnit,Offset(h.x,h.y))
+                                        }
+                                    }
                                 }
                             }
                         } }

@@ -258,6 +258,32 @@ class PixelTests {
         for(x in 150..400 step 7) c=c.fitAxes(Pt(100f,100f),Pt(x.toFloat(),x.toFloat()),Config())
         assertEquals(-c.config.xmin,c.config.xmax); assertEquals(-c.config.ymin,c.config.ymax)
     }
+    @Test fun axesGripsMoveTheOriginAndRescale() {
+        val a=Item(Tool.Axes,listOf(Pt(0f,0f),Pt(480f,480f)),config=Config())
+        val (origin,xTick,yTick)=a.axesHandles()
+        assertEquals(Pt(240f,240f),origin); assertEquals(Pt(288f,240f),xTick); assertEquals(Pt(240f,192f),yTick)
+        // The origin goes to the nearest whole unit; the range keeps its length.
+        val moved=a.dragAxes(0,Pt(50f,430f),false).config
+        assertEquals(Config(-1,9,-1,9),moved)
+        // Dragging the "1" tick twice as far halves the range.
+        val wide=a.dragAxes(1,Pt(336f,240f),false).config
+        assertEquals(-2,wide.xmin); assertEquals(3,wide.xmax); assertEquals(-5,wide.ymin)
+        // With the paper grid, a unit is a whole number of squares.
+        assertEquals(a.dragAxes(2,Pt(240f,144f),false).config,a.dragAxes(2,Pt(240f,147f),true).config)
+        with(Editor(Computer(),Book("Ax",pages=listOf(Page(items=listOf(a))))) {}) {
+            viewport=Offset(WIDTH,HEIGHT)
+            choose(Tool.Select); selected=setOf(a.key)
+            val at=Offset(startX+origin.x*scale*zoom,shift.y+(top(index)+origin.y)*scale*zoom)
+            down(at); move(at+Offset(-190f*scale*zoom,190f*scale*zoom)); up()
+            assertEquals(Config(-1,9,-1,9),page.items.single().config)
+            history(true); assertEquals(Config(),page.items.single().config)
+            // Right after drawing, with the XY tool still active, the grips work too.
+            choose(Tool.Axes); selected=setOf(a.key)
+            val tick=Offset(startX+xTick.x*scale*zoom,shift.y+(top(index)+xTick.y)*scale*zoom)
+            down(tick); move(tick+Offset(48f*scale*zoom,0f)); up()
+            assertEquals(3,page.items.single().config.xmax); assertEquals(1,page.items.size)
+        }
+    }
     @Test fun scribbleDeletesOnlyWhatItCovers() {
         val word=Item(Tool.Pen,(0..20).map { Pt(100f+it*5f,200f+(if(it%2==0)0f else 10f)) })
         val far=Item(Tool.Pen,listOf(Pt(500f,500f),Pt(560f,520f)))

@@ -78,6 +78,9 @@ class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage
     var cropKey by mutableStateOf<String?>(null)
     var crop by mutableStateOf(FULL_CROP)
     private var cropGrab:Set<Grip>?=null
+    // A dragged axes grip (see axesHandles) and the page before the drag, for one undo step.
+    private var axesPart=-1
+    private var axesBase:Page?=null
     private var cropFrom=Pt(0f,0f)
     val cropping get()=page.items.firstOrNull { it.key==cropKey }
     fun startCrop() { cropKey=selection.singleOrNull { it.tool==Tool.Image }?.key; crop=FULL_CROP }
@@ -357,8 +360,9 @@ class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage
         if(draft==null && gesture==null && selected.isEmpty()) select(at(viewport.y/2))
     }
     val startX get()=(viewport.x-WIDTH*scale*zoom)/2+shift.x
+    private fun raw(o:Offset,pressure:Float=1f)=Pt((o.x-startX)/(scale*zoom),(o.y-shift.y)/(scale*zoom)-top(index),pressure.coerceIn(.05f,2f))
     fun position(o:Offset,pressure:Float=1f):Pt {
-        val p=Pt((o.x-startX)/(scale*zoom),(o.y-shift.y)/(scale*zoom)-top(index),pressure.coerceIn(.05f,2f))
+        val p=raw(o,pressure)
         if(!snap || actual !in listOf(Tool.Line,Tool.Arrow,Tool.Rect,Tool.Ellipse,Tool.Polygon,Tool.Axes)) return p
         val axes=if(actual==Tool.Axes) null else page.items.lastOrNull { it.tool==Tool.Axes && it.contains(p,8f) && it.right>it.left && it.bottom>it.top }
         fun grid(v:Float,base:Float,step:Float)=base+round((v-base)/step)*step
@@ -401,9 +405,16 @@ class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage
         if(draft==null) select(at(o.y))
         addedPage=null
         pull=0f
-        if(tool!=Tool.Select) selected=emptySet()
         actual=if(erase) Tool.Erase else tool
         val p=position(o,pressure)
+        // Selected axes show grips for their origin and units, also right after drawing them.
+        if(!erase && !multiPick && (tool==Tool.Select || tool==Tool.Axes)) {
+            val at=raw(o)
+            val part=selection.singleOrNull()?.takeIf { it.tool==Tool.Axes }?.axesHandles()?.withIndex()
+                ?.minByOrNull { it.value.distance(at) }?.takeIf { it.value.distance(at)<=16f*handleUnit }?.index
+            if(part!=null) { axesPart=part; axesBase=page; return }
+        }
+        if(tool!=Tool.Select) selected=emptySet()
         lastPan=o
         anchor=p
         previousSample=p
@@ -467,6 +478,15 @@ class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage
             return
         }
         val p=position(o,pressure)
+        axesBase?.let { base ->
+            val old=page.items.firstOrNull { it.key in selected } ?: return
+            val next=base.items.first { it.key==old.key }.dragAxes(axesPart,raw(o),snap)
+            if(next.config!=old.config) {
+                haptic()
+                book=book.copy(pages=book.pages.toMutableList().apply { set(index,page.copy(items=page.items.map { if(it.key==old.key) next else it })) })
+            }
+            return
+        }
         gesture?.let {
             val next=if(p.distance(it.start)>2f*it.unit) it.transform(p) else null
             if(next!=null && next.degrees!=0f && next.degrees%15f==0f && next.degrees!=preview?.degrees) haptic()
@@ -538,5 +558,10 @@ class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage
         draft?.takeIf { it.tool==Tool.Polygon && it.pts.size>=3 }?.let { change(page.copy(items=page.items+it)) }
         cancel()
     }
-    fun cancel() { draft=null; gesture=null; preview=null; lastPan=Offset.Zero; removed=emptySet(); pieces=emptyMap(); lastErase=null; eraserAt=null }
+    private fun finishAxes() {
+        val base=axesBase ?: return
+        axesBase=null; axesPart=-1
+        if(page.key==base.key && page!=base) { record(Step(base.key,page=base)); update(book) }
+    }
+    fun cancel() { finishAxes(); draft=null; gesture=null; preview=null; lastPan=Offset.Zero; removed=emptySet(); pieces=emptyMap(); lastErase=null; eraserAt=null }
 }
