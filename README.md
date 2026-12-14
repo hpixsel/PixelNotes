@@ -30,13 +30,13 @@ Przytrzymaj ikonę na górnym pasku, żeby wyświetlić nazwę funkcji. Na kompu
 
 ## Instalacja i aktualizacje
 
-W [GitHub Releases](https://github.com/hpixsel/PixelNotes/releases/latest) wybierz plik dla swojego systemu. Wydanie **0.3.11 jest wersją testową**. Zacznij od przykładowych zeszytów i zachowaj kopie oryginalnych materiałów.
+W [GitHub Releases](https://github.com/hpixsel/PixelNotes/releases/latest) wybierz plik dla swojego systemu. Wydanie **0.3.12 jest wersją testową**. Zacznij od przykładowych zeszytów i zachowaj kopie oryginalnych materiałów.
 
 | System | Pakiet | Instalacja |
 |---|---|---|
 | Android 9+ | APK | Otwórz podpisany pakiet. Do pisania potrzebny jest rysik lub mysz. |
 | Windows x64 | MSI | Uruchom instalator. Pakiet zawiera środowisko Java. |
-| Ubuntu / Debian x64 | DEB | W katalogu pobierania uruchom `sudo apt install ./PixelNotes-0.3.11.deb`. |
+| Ubuntu / Debian x64 | DEB | W katalogu pobierania uruchom `sudo apt install ./PixelNotes-0.3.12.deb`. |
 
 **Ustawienia → Sprawdź aktualizacje na GitHubie** odczytuje najnowsze wydanie i proponuje pobranie odpowiedniego instalatora. Instalację potwierdzasz w systemie. Przed aktualizacją wyeksportuj bibliotekę. Zachowaj zainstalowaną aplikację podczas aktualizacji APK.
 

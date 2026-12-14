@@ -91,7 +91,13 @@ private val tools=mapOf(
             inkPages[pg.key]=pg to bitmap
         }
     }
-    val wanted=visible.mapNotNull { book.pages[it].pdfId() }
+    val onScreen=visible.mapNotNull { book.pages[it].pdfId() }
+    // Load the PDF pages next to the screen too, so a page scrolled into view is never blank first.
+    val wanted=remember(visible,book) {
+        val own=inSection
+        (listOfNotNull(own.getOrNull(own.indexOf(visible.first())-1))+visible+
+            listOfNotNull(own.getOrNull(own.indexOf(visible.last())+1))).mapNotNull { book.pages[it].pdfId() }
+    }
     LaunchedEffect(wanted) {
         pdfs.keys.filter { it !in wanted }.forEach { pdfs.remove(it) }
         for(id in wanted) if(id !in pdfs && id !in failed) {
@@ -250,24 +256,25 @@ private val tools=mapOf(
                                     paper(pg.paper)
                                     pdfLayer(pg)
                                 }
-                                var extra=added
-                                val detail=if(zoom>1.05f) {
-                                    val factor=scale*zoom
-                                    val origin=Offset(startX,shift.y+top(n)*factor)
-                                    val window=zoomWindow(origin,viewport,factor)
-                                    zoomPreviews.value.firstNotNullOfOrNull { z -> if(z.window==window && z.page.key==pg.key) appended(z.page,pg)?.let { z to it } else null }
-                                } else null
+                                // While zoomed, keep the last sharp render in place even after the view moved:
+                                // swapping it for the blurry page texture during a scroll looked like a blink.
+                                // The texture fills only what the sharp render does not cover, so translucent
+                                // highlighter is never drawn twice.
+                                val detail=if(zoom>1.05f) zoomPreviews.value.firstNotNullOfOrNull { z ->
+                                    if(z.page.key==pg.key) appended(z.page,pg)?.let { z to it } else null } else null
+                                val unitsPerPixel=WIDTH/cached.second.width
                                 if(detail!=null) {
                                     val area=detail.first.window
+                                    val l=area.x/area.scale; val t=area.y/area.scale
+                                    clipRect(l,t,l+area.width/area.scale,t+area.height/area.scale,ClipOp.Difference) {
+                                        scale(unitsPerPixel,pivot=Offset.Zero) { drawImage(cached.second) }
+                                    }
                                     scale(1f/area.scale,pivot=Offset.Zero) {
                                         drawImage(detail.first.bitmap,Offset(area.x.toFloat(),area.y.toFloat()))
                                     }
-                                    extra=detail.second
-                                } else {
-                                    val unitsPerPixel=WIDTH/cached.second.width
-                                    scale(unitsPerPixel,pivot=Offset.Zero) { drawImage(cached.second) }
-                                }
-                                extra.forEach { paint(it,measurer,::image) }
+                                } else scale(unitsPerPixel,pivot=Offset.Zero) { drawImage(cached.second) }
+                                // The older snapshot misses more strokes; drawing its list covers both layers.
+                                (if(detail!=null && detail.second.size>added.size) detail.second else added).forEach { paint(it,measurer,::image) }
                                 return@clipRect
                             }
                             paper(pg.paper)
@@ -364,8 +371,8 @@ private val tools=mapOf(
                         } }
                     } }
                 }
-                if(wanted.any { it !in pdfs }) {
-                    if(wanted.any { it in failed }) Text("Nie można odczytać PDF",Modifier.align(Alignment.TopCenter).background(Panel).padding(10.dp),color=Color(CORAL))
+                if(onScreen.any { it !in pdfs }) {
+                    if(onScreen.any { it in failed }) Text("Nie można odczytać PDF",Modifier.align(Alignment.TopCenter).background(Panel).padding(10.dp),color=Color(CORAL))
                     else LinearProgressIndicator(Modifier.fillMaxWidth().align(Alignment.TopCenter))
                 }
             }
