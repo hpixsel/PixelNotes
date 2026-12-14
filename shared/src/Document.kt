@@ -187,18 +187,16 @@ class Store(val dir:File) {
             restored
         }
     }
-    // Last viewed page per notebook stays on this device and is not synced.
-    private val places=File(dir,"places.properties")
-    // Tool colors and the library filter are device preferences too.
-    private val settings=File(dir,"settings.properties")
-    private fun read(f:File)=java.util.Properties().apply { runCatching { f.inputStream().use(::load) } }
-    private fun put(f:File,key:String,value:String) {
-        runCatching { dir.mkdirs(); val p=read(f); p.setProperty(key,value); f.outputStream().use { p.store(it,null) } }
-    }
-    @Synchronized fun place(book:String):String?=read(places).getProperty(book)
-    @Synchronized fun remember(book:String,page:String)=put(places,book,page)
-    @Synchronized fun setting(name:String):String?=read(settings).getProperty(name)
-    @Synchronized fun setting(name:String,value:String)=put(settings,name,value)
+    // Last viewed page per notebook and tab, tool settings and the library filter
+    // stay on this device and are not synced.
+    private val places=Prefs(File(dir,"places.properties"))
+    private val settings=Prefs(File(dir,"settings.properties"))
+    fun place(book:String):String?=places[book]
+    fun remember(book:String,page:String)=places.set(book,page)
+    fun setting(name:String):String?=settings[name]
+    fun setting(name:String,value:String)=settings.set(name,value)
+    /** Waits until preferences reach the disk. */
+    fun flush() { places.flush(); settings.flush() }
     @Synchronized fun write(db:Library) {
         folder.mkdirs()
         for(b in db.books) if(written[b.key]!==b) {
@@ -251,4 +249,26 @@ fun Item.cut(c:Pt,r:Float):List<Item>? {
     }
     if(run.isNotEmpty()) runs.add(run)
     return runs.filter { it.size>=2 }.map { copy(pts=it,key=id()) }
+}
+
+/** Device preferences: read once, changed in memory, written by one background thread so a slider never waits for the disk. */
+private class Prefs(val file:File) {
+    private val values=java.util.Properties().apply { runCatching { file.inputStream().use(::load) } }
+    private val queued=java.util.concurrent.atomic.AtomicBoolean()
+    private val writer=java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it,"pixelnotes-prefs").apply { isDaemon=true } }
+    operator fun get(key:String):String?=synchronized(values) { values.getProperty(key) }
+    fun set(key:String,value:String) {
+        synchronized(values) { if(values.getProperty(key)==value) return; values.setProperty(key,value) }
+        if(queued.compareAndSet(false,true)) writer.execute {
+            queued.set(false)
+            val copy=synchronized(values) { values.clone() as java.util.Properties }
+            runCatching {
+                file.parentFile.mkdirs()
+                val tmp=File(file.path+".tmp")
+                tmp.outputStream().use { copy.store(it,null) }
+                Files.move(tmp.toPath(),file.toPath(),REPLACE_EXISTING,ATOMIC_MOVE)
+            }
+        }
+    }
+    fun flush() { writer.submit {}.get() }
 }

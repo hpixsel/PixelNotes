@@ -110,7 +110,10 @@ class Computer:Platform {
                     PointerEventType.Move -> if(down) editor.move(p.position) else editor.hover(p.position)
                     PointerEventType.Exit -> editor.hover(null)
                     PointerEventType.Release -> { if(down) editor.up(); down=false }
-                    PointerEventType.Scroll -> editor.transform(p.position,androidx.compose.ui.geometry.Offset.Zero,if(p.scrollDelta.y<0) 1.12f else .89f)
+                    // The wheel scrolls the pages; Ctrl or Cmd with the wheel zooms.
+                    PointerEventType.Scroll -> if(event.keyboardModifiers.isCtrlPressed || event.keyboardModifiers.isMetaPressed)
+                        editor.transform(p.position,androidx.compose.ui.geometry.Offset.Zero,if(p.scrollDelta.y<0) 1.12f else .89f)
+                    else editor.transform(p.position,androidx.compose.ui.geometry.Offset(-p.scrollDelta.x*60f,-p.scrollDelta.y*90f),1f)
                 }
                 p.consume()
             }
@@ -129,7 +132,8 @@ fun main() {
         lock.use {
             application(exitProcessOnExit=false) {
                 val platform=remember { Computer() }
-                Window(onCloseRequest={ exitApplication() },state=rememberWindowState(width=1180.dp,height=860.dp),title="PixelNotes") {
+                Window(onCloseRequest={ exitApplication() },state=rememberWindowState(width=1180.dp,height=860.dp),title="PixelNotes",
+                    onPreviewKeyEvent={ activeEditor?.shortcut(it)==true }) {
                     App(platform,store)
                 }
             }

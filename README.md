@@ -21,21 +21,22 @@ Android z rysikiem · Windows · Linux
 
 Przytrzymaj ikonę na górnym pasku, żeby wyświetlić nazwę funkcji. Na komputerze najedź na nią kursorem.
 
-1. **Napisz rozwiązanie.** Wybierz pióro z naciskiem, cienkopis o stałej szerokości, ołówek albo pędzel. Dotknij liczby obok próbek grubości, żeby ustawić rozmiar, krycie i wygładzanie. Paleta zawiera 36 kolorów i własne odcienie RGB lub HEX. Pod gwiazdką zapiszesz do sześciu ulubionych pisaków na urządzeniu. Gumka usuwa całe linie albo, w trybie „Obszar”, tylko fragment pod końcówką rysika. Okrąg pokazuje zasięg gumki, także gdy rysik wisi nad ekranem.
-2. **Wstaw wykres obok obliczeń.** Przeciągnij po kartce narzędziem XY. Podziałkę osi oraz liczbę kolumn i wierszy tabeli zmieniasz przyciskami − i + na górnym pasku. Ponowne dotknięcie ikony otwiera pełne ustawienia. Przyciągaj odcinki do siatki, zaznacz obszar wielokątem i podpisz wynik.
+1. **Napisz rozwiązanie.** Wybierz pióro z naciskiem, cienkopis o stałej szerokości, ołówek albo pędzel. Dotknij liczby obok próbek grubości, żeby ustawić rozmiar, krycie i wygładzanie. Paleta zawiera 36 kolorów i własne odcienie RGB lub HEX. Pod gwiazdką zapiszesz do sześciu ulubionych pisaków na urządzeniu. Gumka usuwa całe linie albo, w trybie „Obszar”, tylko fragment pod końcówką rysika. Okrąg pokazuje zasięg gumki, także gdy rysik wisi nad ekranem. Żeby szybko coś usunąć, zamaż to piórem zygzakiem. Funkcję wyłączysz ikoną miotełki przy piórze. Zakreślacz zawsze leży pod pismem. Grubości, krycie i tryby narzędzi zostają zapamiętane po zamknięciu aplikacji.
+2. **Wstaw wykres obok obliczeń.** Przeciągnij po kartce narzędziem XY. Podziałkę osi oraz liczbę kolumn i wierszy tabeli zmieniasz przyciskami − i + na górnym pasku. Ponowne dotknięcie ikony otwiera pełne ustawienia. Przy włączonej kratce osie trafiają w tło, jedna jednostka to dwie kratki, a zakres rośnie razem z ramką. Przyciągaj odcinki do siatki, zaznacz obszar wielokątem i podpisz wynik.
 3. **Ułóż elementy na stronie.** Z menu strony wstaw obraz obok notatek. W trybie „Zaznacz” stuknij obiekt, obejmij kilka ramką albo włącz „Wybierz wiele”, wskaż elementy po kolei i zatwierdź haczykiem. Przeciągnij środek, żeby przesunąć grupę, narożnik, żeby zmienić rozmiar, lub okrągły uchwyt, żeby ją obrócić. Menu „Przekształć” pozwala też odbijać i wyśrodkować zaznaczenie. Ikona kadrowania przy zaznaczonym zdjęciu pozwala je przyciąć. Do przewijania w trybie zaznaczania użyj dwóch palców.
-4. **Trzymaj przedmiot w jednym zeszycie.** Zakładki na dolnym pasku, np. Wykłady i Ćwiczenia, mają własne strony i numerację. Strony przewijasz w sposób ciągły, jedna pod drugą, a strzałki i licznik służą do szybkiego skoku. Zeszyt otwiera się na ostatnio oglądanej stronie. Nową stronę dodasz przyciskiem albo przeciągając kartkę w górę na końcu zakładki.
-5. **Przenieś zeszyt na komputer.** Połącz urządzenia w sieci lokalnej albo wyeksportuj bibliotekę do pliku. Zaznaczenie możesz przekazać agentowi do sprawdzenia i wczytać wynik z Markdown.
+4. **Trzymaj przedmiot w jednym zeszycie.** Zakładki na dolnym pasku, np. Wykłady i Ćwiczenia, mają własne strony i numerację. Strony przewijasz w sposób ciągły, jedna pod drugą, a strzałki i licznik służą do szybkiego skoku. Zeszyt i każda zakładka otwierają się na ostatnio oglądanej stronie. Nową stronę dodasz przyciskiem albo przeciągając kartkę w górę na końcu zakładki.
+5. **Cofaj bez szukania.** Cofanie obejmuje cały zeszyt. Przewija do strony, na której była zmiana, i na chwilę podświetla zmienione miejsce. Usunięcie strony albo zeszytu cofniesz z komunikatu na dole ekranu. Na komputerze działają skróty Ctrl+Z, Ctrl+Y, Ctrl+A, Ctrl+D, Delete, Esc i PageUp/PageDown. Kółko myszy przewija strony, a z Ctrl przybliża.
+6. **Przenieś zeszyt na komputer.** Połącz urządzenia w sieci lokalnej albo wyeksportuj bibliotekę do pliku. Zaznaczenie możesz przekazać agentowi do sprawdzenia i wczytać wynik z Markdown.
 
 ## Instalacja i aktualizacje
 
-W [GitHub Releases](https://github.com/hpixsel/PixelNotes/releases/latest) wybierz plik dla swojego systemu. Wydanie **0.3.7 jest wersją testową**. Zacznij od przykładowych zeszytów i zachowaj kopie oryginalnych materiałów.
+W [GitHub Releases](https://github.com/hpixsel/PixelNotes/releases/latest) wybierz plik dla swojego systemu. Wydanie **0.3.8 jest wersją testową**. Zacznij od przykładowych zeszytów i zachowaj kopie oryginalnych materiałów.
 
 | System | Pakiet | Instalacja |
 |---|---|---|
 | Android 9+ | APK | Otwórz podpisany pakiet. Do pisania potrzebny jest rysik lub mysz. |
 | Windows x64 | MSI | Uruchom instalator. Pakiet zawiera środowisko Java. |
-| Ubuntu / Debian x64 | DEB | W katalogu pobierania uruchom `sudo apt install ./PixelNotes-0.3.7.deb`. |
+| Ubuntu / Debian x64 | DEB | W katalogu pobierania uruchom `sudo apt install ./PixelNotes-0.3.8.deb`. |
 
 **Ustawienia → Sprawdź aktualizacje na GitHubie** odczytuje najnowsze wydanie i proponuje pobranie odpowiedniego instalatora. Instalację potwierdzasz w systemie. Przed aktualizacją wyeksportuj bibliotekę. Zachowaj zainstalowaną aplikację podczas aktualizacji APK.
 

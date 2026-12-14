@@ -176,3 +176,62 @@ fun Item.cropped(c:SelectionFrame,data:String):Item {
     val pts=if(oriented) corners else listOf(Pt(corners.minOf { it.x },corners.minOf { it.y }),Pt(corners.maxOf { it.x },corners.maxOf { it.y }))
     return copy(pts=pts,text=data)
 }
+
+// One axis unit spans two background squares, as in a school notebook.
+const val AXIS_CELL=48f
+private fun gridSnap(v:Float)=20f+round((v-20f)/24f)*24f
+/** Axes whose box sits on the paper grid and whose range grows with the box, keeping the origin's relative place in [base]. */
+fun Item.fitAxes(anchor:Pt,toward:Pt,base:Config=config,cell:Float=AXIS_CELL):Item {
+    val ax=gridSnap(anchor.x); val ay=gridSnap(anchor.y)
+    val nx=max(2,round(abs(toward.x-ax)/cell).toInt())
+    val ny=max(2,round(abs(toward.y-ay)/cell).toInt())
+    val bx=ax+(if(toward.x<ax)-1 else 1)*nx*cell
+    val by=ay+(if(toward.y<ay)-1 else 1)*ny*cell
+    fun range(lo:Int,hi:Int,n:Int):Pair<Int,Int> {
+        val below=round(n*(-lo).toFloat()/(hi-lo).coerceAtLeast(1)).toInt().coerceIn(0,n)
+        return -below to n-below
+    }
+    val (x0,x1)=range(base.xmin,base.xmax,nx)
+    val (y0,y1)=range(base.ymin,base.ymax,ny)
+    val next=base.copy(xmin=x0,xmax=x1,ymin=y0,ymax=y1)
+    return copy(pts=listOf(Pt(min(ax,bx),min(ay,by)),Pt(max(ax,bx),max(ay,by))),config=if(next.valid()) next else config)
+}
+
+/** Items a pen scribble scratches out: the stroke must zigzag at least five times and mostly cover what it deletes. */
+fun scribbled(stroke:List<Pt>,items:List<Item>):List<Item> {
+    if(stroke.size<12) return emptyList()
+    val l=stroke.minOf { it.x }; val r=stroke.maxOf { it.x }
+    val t=stroke.minOf { it.y }; val b=stroke.maxOf { it.y }
+    val wide=r-l>=b-t
+    val extent=max(r-l,b-t)
+    if(extent<16f) return emptyList()
+    val tol=extent*.3f
+    var dir=0; var peak=if(wide) stroke[0].x else stroke[0].y; var turns=0
+    for(p in stroke) {
+        val v=if(wide) p.x else p.y
+        when {
+            dir==0 -> if(abs(v-peak)>tol) { dir=if(v>peak) 1 else -1; peak=v }
+            dir>0 -> if(v>peak) peak=v else if(peak-v>tol) { turns++; dir=-1; peak=v }
+            else -> if(v<peak) peak=v else if(v-peak>tol) { turns++; dir=1; peak=v }
+        }
+    }
+    if(turns<4) return emptyList()
+    val box=SelectionFrame(l,t,r,b).expand(4f)
+    // Fill long segments so fast, sparse strokes still touch what lies between their samples.
+    val dense=stroke.zipWithNext { u,v ->
+        val n=(hypot(v.x-u.x,v.y-u.y)/4f).toInt().coerceAtLeast(1)
+        (0 until n).map { Pt(u.x+(v.x-u.x)*it/n,u.y+(v.y-u.y)*it/n) }
+    }.flatten()+stroke.last()
+    return items.filter { item ->
+        if(item.tool==Tool.Image) return@filter false
+        val points=if(item.boxTool) item.corners() else item.pts
+        points.count(box::contains)>=points.size*.6f && dense.any { item.hit(it,item.width/2+6f) }
+    }
+}
+
+/** Bounds of everything that differs between two versions of a page. */
+fun changedFrame(a:Page,b:Page):SelectionFrame? {
+    val before=a.items.associateBy { it.key }
+    val after=b.items.associateBy { it.key }
+    return (a.items.filter { after[it.key]!=it }+b.items.filter { before[it.key]!=it }).bounds()
+}

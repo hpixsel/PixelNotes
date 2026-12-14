@@ -305,8 +305,9 @@ private fun number(v:Float)=v.toString().removeSuffix(".0")
                 Tool.Rect,Tool.Ellipse -> Btn(Icons.Rounded.Lock,if(tool==Tool.Rect)"Kwadrat" else "Koło",equalSides) { equalSides=!equalSides }
                 else -> Unit
             }
-            if(tool in listOf(Tool.Rect,Tool.Ellipse,Tool.Polygon,Tool.Line,Tool.Arrow))
-                Btn(Icons.Rounded.Grid4x4,"Przyciąganie",snap) { snap=!snap }
+            if(tool in listOf(Tool.Rect,Tool.Ellipse,Tool.Polygon,Tool.Line,Tool.Arrow,Tool.Axes))
+                Btn(Icons.Rounded.Grid4x4,if(tool==Tool.Axes)"Podziałka z kratki" else "Przyciąganie",snap) { snap=!snap }
+            if(tool==Tool.Pen) Btn(Icons.Rounded.CleaningServices,"Zamaż, aby usunąć",scribbleErase) { scribbleErase=!scribbleErase }
             if(tool in listOf(Tool.Rect,Tool.Ellipse,Tool.Polygon))
                 Btn(Icons.Rounded.FormatColorFill,"Wypełnienie",fill) { fill=!fill }
             InkColors(e)

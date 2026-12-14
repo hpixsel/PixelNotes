@@ -46,16 +46,30 @@ class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage
         inkState=if(page.pdf!=null && saved==WHITE) 0xff202634L else saved
     }
     init { loadInk() }
-    var weight by mutableFloatStateOf(4f)
-    var markerWidth by mutableFloatStateOf(24f)
-    var shapeWidth by mutableFloatStateOf(3f)
-    var textSize by mutableFloatStateOf(28f)
-    var straightMarker by mutableStateOf(false)
-    var smoothing by mutableStateOf(Smoothing.Off)
+    /** A tool setting kept on this device between notebooks and launches. */
+    private inner class Pref<T>(val name:String,default:T,parse:(String)->T?):kotlin.properties.ReadWriteProperty<Any?,T> {
+        private val state=mutableStateOf(store?.setting(name)?.let(parse) ?: default)
+        override fun getValue(thisRef:Any?,property:kotlin.reflect.KProperty<*>)=state.value
+        override fun setValue(thisRef:Any?,property:kotlin.reflect.KProperty<*>,value:T) {
+            state.value=value
+            store?.setting(name,(value as? Enum<*>)?.name ?: value.toString())
+        }
+    }
+    private fun pref(name:String,default:Float)=Pref(name,default) { it.toFloatOrNull() }
+    private fun pref(name:String,default:Boolean)=Pref(name,default) { it.toBooleanStrictOrNull() }
+    private inline fun <reified E:Enum<E>> pref(name:String,default:E)=Pref(name,default) { v -> enumValues<E>().firstOrNull { it.name==v } }
+    var weight by pref("pen.width",4f)
+    var markerWidth by pref("marker.width",24f)
+    var shapeWidth by pref("shape.width",3f)
+    var textSize by pref("text.size",28f)
+    var straightMarker by pref("marker.straight",false)
+    var smoothing by pref("pen.smoothing",Smoothing.Off)
+    /** Scratching over writing with the pen deletes it, as on iPad. */
+    var scribbleErase by pref("pen.scribble",true)
     private var previousSample=Pt(0f,0f)
-    var eraserRadius by mutableFloatStateOf(12f)
-    var eraseFilter by mutableStateOf(EraseFilter.All)
-    var eraseArea by mutableStateOf(false)
+    var eraserRadius by pref("eraser.size",12f)
+    var eraseFilter by pref("eraser.filter",EraseFilter.All)
+    var eraseArea by pref("eraser.area",false)
     /** Area eraser: what is left of each cut stroke, keyed by the original stroke. */
     var pieces by mutableStateOf(emptyMap<String,List<Item>>())
     private var lastErase:Pt?=null
@@ -86,13 +100,23 @@ class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage
     var polygon by mutableStateOf(PolygonKind.Free)
     var equalSides by mutableStateOf(false)
     var rectCorners by mutableIntStateOf(0)
-    var angleLock by mutableStateOf(false)
-    var strokeAlpha by mutableFloatStateOf(1f)
-    var markerAlpha by mutableFloatStateOf(1f)
+    var angleLock by pref("shape.angleLock",false)
+    var strokeAlpha by pref("pen.opacity",1f)
+    var markerAlpha by pref("marker.opacity",1f)
     val penColor get()=withOpacity(ink,strokeAlpha)
     val markerColor get()=withOpacity(ink,markerAlpha)
-    var nib by mutableStateOf(Nib.Pressure)
+    var nib by pref("pen.nib",Nib.Pressure)
     var pull by mutableFloatStateOf(0f)
+    /** Short-lived feedback the workspace animates: what changed, what disappeared, what to announce. */
+    class Flash(val page:String,val frame:SelectionFrame)
+    class Fade(val page:String,val items:List<Item>)
+    class Notice(val text:String,val undo:Boolean)
+    var flash by mutableStateOf<Flash?>(null)
+    var fade by mutableStateOf<Fade?>(null)
+    var notice by mutableStateOf<Notice?>(null)
+    /** Target scroll position the workspace glides to after a page jump. */
+    var glide by mutableStateOf<Float?>(null)
+    var haptic:()->Unit={}
     var addedPage by mutableStateOf<String?>(null)
     // Pages of the current tab are stacked vertically and scroll continuously.
     fun top(i:Int)=inSection.indexOf(i).coerceAtLeast(0)*(HEIGHT+GAP)
@@ -115,6 +139,7 @@ class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage
         if(wasPdf && page.pdf==null && ink==0xff202634L) inkState=WHITE
         if(page.pdf!=null && ink==WHITE) inkState=0xff202634L
         onPage(page.key)
+        store?.remember(book.key+"/"+page.section,page.key)
     }
     fun resize(w:Float,h:Float) {
         val next=min(w/WIDTH,h/HEIGHT).coerceAtLeast(.01f)
@@ -125,8 +150,17 @@ class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage
     // Tabs are page labels: each tab pages and numbers only its own pages.
     val sections get()=book.pages.map { it.section }.distinct()
     val inSection get()=book.pages.indices.filter { book.pages[it].section==page.section }
-    fun step(by:Int) { inSection.let { s -> s.getOrNull(s.indexOf(index)+by)?.let(::go) } }
-    fun openSection(name:String) { book.pages.indexOfFirst { it.section==name }.takeIf { it>=0 }?.let(::go) }
+    fun step(by:Int) { inSection.let { s -> s.getOrNull(s.indexOf(index)+by)?.let(::glideTo) } }
+    fun openSection(name:String) {
+        val saved=store?.place(book.key+"/"+name)?.let { k -> book.pages.indexOfFirst { it.key==k && it.section==name } } ?: -1
+        (if(saved>=0) saved else book.pages.indexOfFirst { it.section==name }).takeIf { it>=0 }?.let(::go)
+    }
+    /** Like [go], but the workspace scrolls there smoothly so the jump keeps its place in the stack. */
+    fun glideTo(i:Int) {
+        cancel(); selected=emptySet(); addedPage=null
+        select(i)
+        glide=clampY(-top(index)*scale*zoom)
+    }
     fun addSection(name:String) {
         update(book.copy(pages=book.pages+Page(paper=page.paper,section=name)))
         go(book.pages.lastIndex)
@@ -136,10 +170,13 @@ class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage
         if(own.size<2) return
         val gone=index
         val target=own.getOrNull(own.indexOf(gone)-1) ?: own[1]
+        record(Step(page.key,pages=book.pages))
         go(target)
         update(book.copy(pages=book.pages.filterIndexed { i,_ -> i!=gone }))
         if(target>gone) index=target-1
         shift=Offset(shift.x,clampY(-top(index)*scale*zoom))
+        notice=Notice("Usunięto stronę",true)
+        haptic()
     }
     fun renameSection(name:String) {
         val old=page.section
@@ -164,7 +201,7 @@ class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage
         }
     }
     var fill by mutableStateOf(false)
-    var snap by mutableStateOf(false)
+    var snap by pref("shape.snap",false)
     var axes by mutableStateOf(Config())
     var table by mutableStateOf(Config(0,3,0,4))
     var dialog by mutableStateOf("")
@@ -193,7 +230,16 @@ class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage
         return true
     }
     fun applyTransform(transform:ObjectTransform) {
-        val items=selection.map(transform::apply)
+        val items=selection.map { old ->
+            val moved=transform.apply(old)
+            // With snapping on, resized axes gain units on the paper grid instead of stretching them.
+            if(snap && old.tool==Tool.Axes && !moved.oriented && transform.degrees==0f && (transform.sx!=1f || transform.sy!=1f)) {
+                val fixed=transform.map(transform.pivot)
+                val x=if(abs(moved.left-fixed.x)<=abs(moved.right-fixed.x)) moved.left else moved.right
+                val y=if(abs(moved.top-fixed.y)<=abs(moved.bottom-fixed.y)) moved.top else moved.bottom
+                moved.fitAxes(Pt(x,y),Pt(moved.left+moved.right-x,moved.top+moved.bottom-y))
+            } else moved
+        }
         val frame=items.bounds() ?: return
         if(items.any { it.pts.any { p -> abs(p.x)>99000f || abs(p.y)>99000f } }) return
         // Keep the frame reachable even if the pointer leaves the canvas.
@@ -209,10 +255,10 @@ class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage
     }
     private var anchor=Pt(0f,0f)
     private var actual=Tool.Pen
-    private val undos=HashMap<String,androidx.compose.runtime.snapshots.SnapshotStateList<Page>>()
-    private val redos=HashMap<String,androidx.compose.runtime.snapshots.SnapshotStateList<Page>>()
-    private val undo get()=undos.getOrPut(page.key) { mutableStateListOf() }
-    private val redo get()=redos.getOrPut(page.key) { mutableStateListOf() }
+    /** One undo step for the whole notebook: a page's earlier content, or the earlier page list after a page delete. */
+    private class Step(val key:String,val page:Page?=null,val pages:List<Page>?=null)
+    private val undo=mutableStateListOf<Step>()
+    private val redo=mutableStateListOf<Step>()
     val canUndo get()=undo.isNotEmpty()
     val canRedo get()=redo.isNotEmpty()
     val selection by derivedStateOf {
@@ -229,22 +275,49 @@ class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage
     fun update(next:Book) { book=next.change(); saveBook(book) }
     fun change(p:Page) {
         if(p==page) return
-        push(undo,page); redo.clear()
+        record(Step(page.key,page=page))
         replace(p)
     }
-    private fun push(stack:MutableList<Page>,p:Page) {
-        if(stack.size>=60) stack.removeAt(0)
-        stack.add(p)
+    private fun record(s:Step) { push(undo,s); redo.clear() }
+    private fun push(stack:MutableList<Step>,s:Step) {
+        if(stack.size>=100) stack.removeAt(0)
+        stack.add(s)
     }
     private fun replace(p:Page)=update(book.copy(pages=book.pages.toMutableList().apply { set(index,p) }))
+    /** Undo or redo the notebook's last change, scrolling to its page when it is out of view. */
     fun history(back:Boolean) {
         val src=if(back) undo else redo
-        if(src.isEmpty()) return
-        push(if(back) redo else undo,page)
-        cancel(); selected=emptySet()
-        replace(src.removeAt(src.lastIndex).copy(section=page.section))
+        val dst=if(back) redo else undo
+        while(src.isNotEmpty()) {
+            val s=src.removeAt(src.lastIndex)
+            cancel(); selected=emptySet()
+            val pages=s.pages
+            if(pages!=null) {
+                push(dst,Step(page.key,pages=book.pages))
+                index=index.coerceAtMost(pages.lastIndex)
+                update(book.copy(pages=pages))
+                val i=pages.indexOfFirst { it.key==s.key }.takeIf { it>=0 } ?: index
+                if(i==index) { onPage(page.key); glide=clampY(-top(index)*scale*zoom) } else glideTo(i)
+                notice=Notice(if(back)"Przywrócono stronę" else "Usunięto stronę",false)
+                return
+            }
+            val i=book.pages.indexOfFirst { it.key==s.key }
+            if(i<0) continue
+            if(i!=index) {
+                if(i in shown()) select(i) else glideTo(i)
+                val own=inSection
+                notice=Notice((if(back)"Cofnięto" else "Ponowiono")+" · str. ${own.indexOf(i)+1}",false)
+            }
+            val before=page
+            push(dst,Step(page.key,page=before))
+            val after=s.page!!.copy(section=before.section)
+            replace(after)
+            changedFrame(before,after)?.let { flash=Flash(after.key,it) }
+            return
+        }
     }
     fun go(i:Int) {
+        glide=null
         addedPage=null
         pull=0f
         cancel(); selected=emptySet()
@@ -274,19 +347,20 @@ class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage
         selected=copies.map { it.key }.toSet()
     }
     fun transform(center:Offset,pan:Offset,factor:Float) {
+        glide=null
         val oldZoom=zoom
         zoom=(zoom*factor).coerceIn(1f,6f)
         val d=center-Offset(viewport.x/2,0f)
         val next=shift+pan+(d-shift)*(1f-zoom/oldZoom)
         val maxX=max(0f,(WIDTH*scale*zoom-viewport.x)/2)
         shift=Offset(next.x.coerceIn(-maxX,maxX),clampY(next.y))
-        if(draft==null && gesture==null) select(at(viewport.y/2))
+        if(draft==null && gesture==null && selected.isEmpty()) select(at(viewport.y/2))
     }
     val startX get()=(viewport.x-WIDTH*scale*zoom)/2+shift.x
     fun position(o:Offset,pressure:Float=1f):Pt {
         val p=Pt((o.x-startX)/(scale*zoom),(o.y-shift.y)/(scale*zoom)-top(index),pressure.coerceIn(.05f,2f))
-        if(!snap || actual !in listOf(Tool.Line,Tool.Arrow,Tool.Rect,Tool.Ellipse,Tool.Polygon)) return p
-        val axes=page.items.lastOrNull { it.tool==Tool.Axes && it.contains(p,8f) && it.right>it.left && it.bottom>it.top }
+        if(!snap || actual !in listOf(Tool.Line,Tool.Arrow,Tool.Rect,Tool.Ellipse,Tool.Polygon,Tool.Axes)) return p
+        val axes=if(actual==Tool.Axes) null else page.items.lastOrNull { it.tool==Tool.Axes && it.contains(p,8f) && it.right>it.left && it.bottom>it.top }
         fun grid(v:Float,base:Float,step:Float)=base+round((v-base)/step)*step
         if(axes!=null) with(axes.config) {
             val box=if(axes.oriented) axes.localBox() else null
@@ -323,6 +397,7 @@ class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage
             cropFrom=f
             return
         }
+        glide=null
         if(draft==null) select(at(o.y))
         addedPage=null
         pull=0f
@@ -393,7 +468,9 @@ class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage
         }
         val p=position(o,pressure)
         gesture?.let {
-            preview=if(p.distance(it.start)>2f*it.unit) it.transform(p) else null
+            val next=if(p.distance(it.start)>2f*it.unit) it.transform(p) else null
+            if(next!=null && next.degrees!=0f && next.degrees%15f==0f && next.degrees!=preview?.degrees) haptic()
+            preview=next
             return
         }
         when(actual) {
@@ -413,6 +490,7 @@ class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage
             }
             Tool.Line,Tool.Arrow -> draft=draft?.copy(pts=listOf(anchor,if(angleLock) angleEndpoint(anchor,p) else p))
             Tool.Rect,Tool.Ellipse -> draft=draft?.copy(pts=listOf(anchor,if(equalSides) squareEndpoint(anchor,p) else p))
+            Tool.Axes -> draft=draft?.let { if(snap) it.fitAxes(anchor,p,axes) else it.copy(pts=listOf(anchor,p)) }
             else -> draft=draft?.copy(pts=listOf(anchor,p))
         }
     }
@@ -420,7 +498,10 @@ class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage
         if(cropping!=null) { cropGrab=null; return }
         if(gesture!=null) {
             preview?.let(::applyTransform)
-        } else if(removed.isNotEmpty()) change(page.copy(items=page.items.flatMap { if(it.key in removed) pieces[it.key].orEmpty() else listOf(it) }))
+        } else if(removed.isNotEmpty()) {
+            if(pieces.isEmpty()) fade=Fade(page.key,page.items.filter { it.key in removed })
+            change(page.copy(items=page.items.flatMap { if(it.key in removed) pieces[it.key].orEmpty() else listOf(it) }))
+        }
         else draft?.let { d ->
             when(d.tool) {
                 Tool.Polygon -> {
@@ -435,11 +516,20 @@ class Editor(val platform:Platform, initial:Book, start:String?=null, val onPage
                     selected=if(!multiPick) keys else if(keys.size==1 && keys.first() in selected)
                         selected-keys else selected+keys
                 }
-                else -> if(d.tool==Tool.Pen || d.tool==Tool.Marker || d.pts.first().distance(d.pts.last())>3f)
-                    {
+                else -> {
+                    val gone=if(d.tool==Tool.Pen && scribbleErase) scribbled(d.pts,page.items) else emptyList()
+                    if(gone.isNotEmpty()) {
+                        val keys=gone.mapTo(HashSet()) { it.key }
+                        fade=Fade(page.key,gone+d)
+                        change(page.copy(items=page.items.filterNot { it.key in keys }))
+                        notice=Notice("Zamazano: ${gone.size}",true)
+                        haptic()
+                    }
+                    else if(d.tool==Tool.Pen || d.tool==Tool.Marker || d.pts.first().distance(d.pts.last())>3f) {
                         change(page.copy(items=page.items+d))
                         if(d.tool==Tool.Axes || d.tool==Tool.Table) selected=setOf(d.key)
                     }
+                }
             }
         }
         cancel()

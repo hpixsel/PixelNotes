@@ -215,6 +215,8 @@ val palette=listOf(WHITE,MINT,VIOLET,GOLD,BLUE,CORAL)
     var search by remember { mutableStateOf("") }
     var chosen by remember { mutableStateOf(store.setting("filter").orEmpty()) }
     var trash by remember { mutableStateOf(false) }
+    var trashed by remember { mutableStateOf<Book?>(null) }
+    LaunchedEffect(trashed) { if(trashed!=null) { kotlinx.coroutines.delay(4000); trashed=null } }
     val books=db.books.filter { it.deleted==trash }
     // Newest semesters first; folders without a year follow alphabetically.
     val subjects=books.map { it.subject }.filter { it.isNotBlank() }.distinct()
@@ -280,11 +282,21 @@ val palette=listOf(WHITE,MINT,VIOLET,GOLD,BLUE,CORAL)
                                         Text(b.title,maxLines=1,overflow=TextOverflow.Ellipsis,fontWeight=FontWeight.Bold)
                                         Text("${b.pages.size} str.   ·   "+if(b.edited==0L)"Przykład" else SimpleDateFormat("dd.MM.yyyy").format(Date(b.edited)),color=Faint,fontSize=12.sp)
                                     }
-                                    Btn(if(trash) Icons.Rounded.Restore else Icons.Rounded.DeleteOutline,if(trash)"Przywróć" else "Do kosza") { put(b.copy(deleted=!trash).change()) }
+                                    Btn(if(trash) Icons.Rounded.Restore else Icons.Rounded.DeleteOutline,if(trash)"Przywróć" else "Do kosza") {
+                                        put(b.copy(deleted=!trash).change())
+                                        trashed=if(trash) null else b
+                                    }
                                 }
                             }
                         }
                     }
+                }
+            }
+            val gone=trashed
+            if(gone!=null) Surface(Modifier.align(Alignment.BottomCenter).padding(16.dp),shape=round,color=Edge,shadowElevation=8.dp) {
+                Row(Modifier.padding(start=16.dp),verticalAlignment=Alignment.CenterVertically) {
+                    Text("„${gone.title}” w koszu",color=Color.White,maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.widthIn(max=320.dp))
+                    TextButton({ db.books.firstOrNull { it.key==gone.key }?.let { put(it.copy(deleted=false).change()) }; trashed=null }) { Text("Cofnij") }
                 }
             }
         }

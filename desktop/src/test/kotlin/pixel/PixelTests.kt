@@ -238,7 +238,60 @@ class PixelTests {
             assertEquals(listOf(Pt(300f,500f),Pt(500f,900f)),page.items.last().pts)
             choose(Tool.Select); down(Offset(100f,100f)); move(Offset(950f,950f)); up()
             duplicate(); assertEquals(4,page.items.distinctBy { it.key }.size)
-            insert(listOf(Page())); assertFalse(canUndo)
+            // Undo covers the whole notebook: on a fresh page it returns to the page of the last change.
+            val first=page.key
+            insert(listOf(Page())); assertTrue(canUndo); assertNotEquals(first,page.key)
+            history(true); assertEquals(first,page.key); assertEquals(2,page.items.size)
+            assertNotNull(flash)
+        }
+    }
+    @Test fun axesFollowThePaperGrid() {
+        val a=Item(Tool.Axes,listOf(Pt(0f,0f),Pt(1f,1f)),config=Config()).fitAxes(Pt(100f,100f),Pt(300f,250f))
+        assertEquals(listOf(Pt(92f,92f),Pt(284f,236f)),a.pts)
+        assertEquals(4,a.config.xmax-a.config.xmin); assertEquals(3,a.config.ymax-a.config.ymin)
+        assertTrue(a.config.xmin<0 && a.config.xmax>0)
+        // Never smaller than two units, even when dragged backwards.
+        val b=a.fitAxes(Pt(100f,100f),Pt(80f,80f))
+        assertEquals(listOf(Pt(-4f,-4f),Pt(92f,92f)),b.pts)
+        // Growing step by step, as while drawing, keeps the origin where the chosen range puts it.
+        var c=a
+        for(x in 150..400 step 7) c=c.fitAxes(Pt(100f,100f),Pt(x.toFloat(),x.toFloat()),Config())
+        assertEquals(-c.config.xmin,c.config.xmax); assertEquals(-c.config.ymin,c.config.ymax)
+    }
+    @Test fun scribbleDeletesOnlyWhatItCovers() {
+        val word=Item(Tool.Pen,(0..20).map { Pt(100f+it*5f,200f+(if(it%2==0)0f else 10f)) })
+        val far=Item(Tool.Pen,listOf(Pt(500f,500f),Pt(560f,520f)))
+        val zigzag=(0..24).map { Pt(if(it%2==0) 95f else 205f,195f+it*0.8f) }
+        assertEquals(listOf(word),scribbled(zigzag,listOf(word,far)))
+        // A fast stroke has only its turning points; the segments between them still count.
+        val sparse=(0..16).map { Pt(if(it%2==0) 80f else 220f,195f+it) }
+        assertEquals(listOf(word),scribbled(sparse,listOf(word,far)))
+        // Handwriting such as "mmm" or "W" moves steadily along its long side, so it never counts as a scribble.
+        val mmm=(0..30).map { Pt(100f+it*4f,200f+(it%6)*6f) }
+        assertTrue(scribbled(mmm,listOf(word)).isEmpty())
+        val w=listOf(Pt(0f,0f),Pt(10f,40f),Pt(20f,0f),Pt(30f,40f),Pt(40f,0f)).flatMap { p -> List(3) { p } }
+        assertTrue(scribbled(w,listOf(word)).isEmpty())
+    }
+    @Test fun pageDeleteIsUndoneAndTabsRememberTheirPage() {
+        val store=Store(Files.createTempDirectory("tabs").toFile())
+        val pages=listOf(Page(section="A"),Page(section="A"),Page(section="B"),Page(section="B"))
+        val book=Book("T",pages=pages)
+        with(Editor(Computer(),book,store=store) {}) {
+            viewport=Offset(WIDTH,HEIGHT)
+            go(1); openSection("B"); assertEquals(2,index)
+            go(3); openSection("A"); assertEquals(1,index)
+            openSection("B"); assertEquals(3,index)
+            deletePage(); assertEquals(3,this.book.pages.size); assertNotNull(notice)
+            history(true); assertEquals(pages.map { it.key },this.book.pages.map { it.key })
+        }
+    }
+    @Test fun toolSettingsSurviveRestart() {
+        val dir=Files.createTempDirectory("prefs").toFile()
+        val store=Store(dir)
+        with(Editor(Computer(),Book("A"),store=store) {}) { scribbleErase=false; eraserRadius=30f }
+        store.flush()
+        with(Editor(Computer(),Book("B"),store=Store(dir)) {}) {
+            assertFalse(scribbleErase); assertEquals(30f,eraserRadius)
         }
     }
     @Test fun pageChangesKeepEditorStateConsistent() {

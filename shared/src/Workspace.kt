@@ -1,5 +1,7 @@
 package pixel
 
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.*
@@ -13,6 +15,7 @@ import androidx.compose.ui.draw.*
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
+import androidx.compose.ui.input.key.*
 import androidx.compose.ui.layout.*
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.FontWeight
@@ -35,6 +38,27 @@ private val tools=mapOf(
     val density=androidx.compose.ui.platform.LocalDensity.current
     val scope=rememberCoroutineScope()
     val close={ dialog="" }
+    val feel=androidx.compose.ui.platform.LocalHapticFeedback.current
+    DisposableEffect(e) { activeEditor=e; onDispose { if(activeEditor===e) activeEditor=null } }
+    SideEffect { haptic={ feel.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove) } }
+    // Page jumps glide, so the reader sees where the page sits in the stack.
+    LaunchedEffect(glide) {
+        val target=glide ?: return@LaunchedEffect
+        animate(shift.y,target,animationSpec=tween(280,easing=FastOutSlowInEasing)) { v,_ -> shift=Offset(shift.x,v) }
+        glide=null
+    }
+    // Undo and redo outline what they changed; erased and scratched-out items dissolve instead of vanishing.
+    val flashAlpha=remember { Animatable(0f) }
+    LaunchedEffect(flash) {
+        if(flash==null) return@LaunchedEffect
+        flashAlpha.snapTo(1f); flashAlpha.animateTo(0f,tween(700)); flash=null
+    }
+    val fadeAlpha=remember { Animatable(0f) }
+    LaunchedEffect(fade) {
+        if(fade==null) return@LaunchedEffect
+        fadeAlpha.snapTo(1f); fadeAlpha.animateTo(0f,tween(260)); fade=null
+    }
+    LaunchedEffect(notice) { notice?.let { delay(if(it.undo) 6000 else 3000); notice=null } }
     // Rendered PDF pages for the pages on screen; others are dropped to bound memory.
     val pdfs=remember { mutableStateMapOf<String,ImageBitmap>() }
     val failed=remember { mutableStateListOf<String>() }
@@ -96,7 +120,7 @@ private val tools=mapOf(
                 scale(1.5f,pivot=Offset.Zero) {
                     paper(page.paper)
                     if(selected.isEmpty()) pdfLayer(page)
-                    chosen.forEach { paint(it,measurer,::image) }
+                    chosen.inkOrder.forEach { paint(it,measurer,::image) }
                 }
             }
             val png=platform.png(bitmap)
@@ -249,8 +273,10 @@ private val tools=mapOf(
                                     return@clipRect
                                 }
                             }
-                            pg.items.forEach { i ->
+                            val gone=if(live && pieces.isEmpty()) removed else emptySet()
+                            pg.items.inkOrder.forEach { i ->
                                 if(!live) paint(i,measurer,::image)
+                                else if(i.key in gone) faded(.25f) { paint(i,measurer,::image) }
                                 else if(i.key !in removed && !(transforming && i.key in selected)) paint(i,measurer,::image)
                             }
                         } }
@@ -260,6 +286,19 @@ private val tools=mapOf(
                     translate(startX,shift.y) { scale(scale*zoom,pivot=Offset.Zero) {
                         translate(0f,top(index)) { clipRect(0f,0f,WIDTH,HEIGHT) {
                             pieces.values.forEach { it.forEach { i -> paint(i,measurer,::image) } }
+                        } }
+                        fun onSheet(key:String,block:DrawScope.()->Unit) {
+                            val n=book.pages.indexOfFirst { it.key==key }
+                            if(n>=0) translate(0f,top(n)) { clipRect(0f,0f,WIDTH,HEIGHT) { block() } }
+                        }
+                        fade?.let { f -> onSheet(f.page) { faded(fadeAlpha.value) { f.items.forEach { paint(it,measurer,::image) } } } }
+                        flash?.let { f -> onSheet(f.page) {
+                            val r=f.frame.expand(10f)
+                            val a=flashAlpha.value
+                            drawRoundRect(Accent.copy(alpha=.14f*a),Offset(r.left,r.top),Size(r.width,r.height),CornerRadius(12f))
+                            drawRoundRect(Accent.copy(alpha=a),Offset(r.left,r.top),Size(r.width,r.height),CornerRadius(12f),style=Stroke(2.5f*handleUnit))
+                        } }
+                        translate(0f,top(index)) { clipRect(0f,0f,WIDTH,HEIGHT) {
                             eraserAt?.let { c ->
                                 val r=eraserRadius/zoom
                                 drawCircle(Color(0x33FFFFFF),r,Offset(c.x,c.y))
@@ -319,6 +358,8 @@ private val tools=mapOf(
                 }
             }
             PullIndicator(e,Modifier.align(Alignment.BottomCenter))
+            NoticeBar(e,Modifier.align(Alignment.BottomCenter))
+            PagePill(e,Modifier.align(Alignment.TopCenter))
             }
         }
         Row(Modifier.fillMaxWidth().height(52.dp).background(Panel).padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically) {
@@ -347,10 +388,7 @@ private val tools=mapOf(
         "config" -> ConfigDialog(e,close)
         "pages" -> modal("Strony",close) {
             inSection.forEachIndexed { n,i -> TextButton({ go(i); close() }) { Text("Strona ${n+1}   ·   ${book.pages[i].items.size} el.") } }
-            if(inSection.size>1) TextButton({ dialog="deletePage" }) { Text("Usuń bieżącą stronę",color=Color(CORAL)) }
-        }
-        "deletePage" -> modal("Usunąć stronę ${inSection.indexOf(index)+1}?",close,"Usuń",true,{ deletePage(); close() }) {
-            Text("Strona zawiera elementy: ${page.items.size}. Tego nie można cofnąć.")
+            if(inSection.size>1) TextButton({ close(); deletePage() }) { Text("Usuń bieżącą stronę",color=Color(CORAL)) }
         }
         "newSection","section" -> {
             val adding=dialog=="newSection"
@@ -434,4 +472,57 @@ private val tools=mapOf(
             Text("Zakres musi zawierać 0. Maks. 60 przedziałów. Zmiana skali nie przesuwa innych obiektów.")
         }
     }
+}
+
+/** A short message after a delete, scratch-out or undo jump, with Cofnij where it applies. */
+@Composable private fun NoticeBar(e:Editor,modifier:Modifier) {
+    var last by remember { mutableStateOf<Editor.Notice?>(null) }
+    e.notice?.let { last=it }
+    AnimatedVisibility(e.notice!=null && e.addedPage==null,modifier,
+        enter=fadeIn(tween(140))+slideInVertically(tween(180)) { it/2 },exit=fadeOut(tween(160))) {
+        val n=last ?: return@AnimatedVisibility
+        Surface(Modifier.padding(12.dp),shape=round,color=Edge,shadowElevation=8.dp) {
+            Row(Modifier.padding(horizontal=16.dp,vertical=if(n.undo)0.dp else 11.dp),verticalAlignment=Alignment.CenterVertically) {
+                Text(n.text,color=Color(WHITE))
+                if(n.undo) TextButton({ e.notice=null; e.history(true) }) { Text("Cofnij") }
+            }
+        }
+    }
+}
+/** The page number appears while the pages move and fades once they settle. */
+@Composable private fun PagePill(e:Editor,modifier:Modifier) {
+    val own=e.inSection
+    var moving by remember { mutableStateOf(false) }
+    LaunchedEffect(e.shift.y) { moving=true; delay(900); moving=false }
+    AnimatedVisibility(moving && own.size>1,modifier,enter=fadeIn(tween(120)),exit=fadeOut(tween(300))) {
+        Box(Modifier.padding(10.dp).clip(round).background(Edge.copy(alpha=.92f)).padding(horizontal=14.dp,vertical=6.dp)) {
+            Text("${own.indexOf(e.index)+1} / ${own.size}",color=Accent,fontWeight=FontWeight.Bold,fontSize=13.sp)
+        }
+    }
+}
+
+/** The open editor, for keyboard shortcuts on desktop. */
+var activeEditor:Editor?=null
+/** Desktop shortcuts: Ctrl+Z/Y undo and redo, Ctrl+A select the page, Ctrl+D duplicate, Delete removes, Esc steps back, PageUp/PageDown turn pages. */
+fun Editor.shortcut(ev:androidx.compose.ui.input.key.KeyEvent):Boolean {
+    if(dialog.isNotEmpty() || ev.type!=androidx.compose.ui.input.key.KeyEventType.KeyDown) return false
+    val key=ev.key
+    val cmd=ev.isCtrlPressed || ev.isMetaPressed
+    when {
+        cmd && key==Key.Z -> history(!ev.isShiftPressed)
+        cmd && key==Key.Y -> history(false)
+        cmd && key==Key.A -> { choose(Tool.Select); selected=page.items.map { it.key }.toSet() }
+        cmd && key==Key.D && selected.isNotEmpty() -> duplicate()
+        (key==Key.Delete || key==Key.Backspace) && selected.isNotEmpty() -> editSelected { null }
+        key==Key.Escape -> when {
+            draft!=null -> cancel()
+            cropKey!=null -> cropKey=null
+            selected.isNotEmpty() -> selected=emptySet()
+            else -> return false
+        }
+        key==Key.PageDown -> step(1)
+        key==Key.PageUp -> step(-1)
+        else -> return false
+    }
+    return true
 }

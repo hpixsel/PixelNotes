@@ -220,6 +220,10 @@ class MainActivity:ComponentActivity(),Platform {
     private var fling:Job?=null
     private var pinched=false
     private var selectingByTouch=false
+    // Palm rejection: a hand that lands while the S Pen hovers or just lifted is not a scroll or a selection.
+    private var penNear=false
+    private var penSeen=0L
+    private var palm=false
 
     @OptIn(ExperimentalComposeUiApi::class)
     override fun pointer(editor:Editor)=Modifier.pointerInteropFilter { event ->
@@ -230,6 +234,17 @@ class MainActivity:ComponentActivity(),Platform {
             else -> false
         }
         fun point(i:Int) = Offset(event.getX(i),event.getY(i))
+        val stylus=(0 until event.pointerCount).any {
+            event.getToolType(it).let { t -> t==MotionEvent.TOOL_TYPE_STYLUS || t==MotionEvent.TOOL_TYPE_ERASER }
+        }
+        if(stylus) penSeen=android.os.SystemClock.uptimeMillis()
+        if(stylus && (action==MotionEvent.ACTION_HOVER_ENTER || action==MotionEvent.ACTION_HOVER_MOVE)) penNear=true
+        if(action==MotionEvent.ACTION_HOVER_EXIT) penNear=false
+        if(action==MotionEvent.ACTION_DOWN && !isPen) palm=penNear || android.os.SystemClock.uptimeMillis()-penSeen<400
+        if(palm && !isPen && penId==-1) {
+            if(action==MotionEvent.ACTION_UP || action==MotionEvent.ACTION_CANCEL) palm=false
+            return@pointerInteropFilter true
+        }
         if(action==MotionEvent.ACTION_HOVER_ENTER || action==MotionEvent.ACTION_HOVER_MOVE) {
             editor.hover(point(0),event.getToolType(0)==MotionEvent.TOOL_TYPE_ERASER || event.isButtonPressed(MotionEvent.BUTTON_STYLUS_PRIMARY))
             return@pointerInteropFilter true

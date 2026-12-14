@@ -157,3 +157,13 @@ fun DrawScope.paint(item:Item,measurer:TextMeasurer, image:(String)->ImageBitmap
         else -> Unit
     }
 }
+
+/** Highlighter sits under writing whatever order it was drawn in, so marking old notes never dims them. */
+val List<Item>.inkOrder:List<Item> get()=if(none { it.tool==Tool.Marker }) this else filter { it.tool==Tool.Marker }+filter { it.tool!=Tool.Marker }
+
+/** Draws [block] at [alpha] as one layer, so overlapping strokes fade together. */
+fun DrawScope.faded(alpha:Float,block:DrawScope.()->Unit) {
+    drawContext.canvas.saveLayer(Rect(0f,0f,WIDTH,HEIGHT),Paint().apply { this.alpha=alpha })
+    block()
+    drawContext.canvas.restore()
+}

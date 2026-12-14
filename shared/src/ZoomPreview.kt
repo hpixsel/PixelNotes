@@ -45,7 +45,7 @@ internal suspend fun renderLayer(items:List<Item>,background:Paper?,window:ZoomW
             scale(window.scale,window.scale,Offset.Zero)
         }) {
             if(background!=null) paper(background)
-            items.forEach {
+            items.inkOrder.forEach {
                 job.ensureActive()
                 paint(it,measurer,image)
             }
